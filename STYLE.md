@@ -65,8 +65,8 @@ functions remain valid; a module-only import rule is not adopted.
 From `fastapi/`:
 
 ```sh
-uv run --locked ruff format --check src tests scripts
-uv run --locked ruff check src tests scripts
+uv run --locked ruff format --check src tests
+uv run --locked ruff check src tests
 uv run --locked mypy
 ```
 

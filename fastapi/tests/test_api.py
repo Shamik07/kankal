@@ -1,308 +1,256 @@
-import base64
 import json
-from unittest.mock import AsyncMock
+import time
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
-from kankal_ml.app import create_app
-
-
-def test_live_reports_running_process(client: tuple[TestClient, str, str]) -> None:
-    api, _, _ = client
-    response = api.get("/live")
-    assert response.status_code == 200
-    assert response.json() == {"status": "live"}
+from kankal_ai.app import create_app
+from kankal_ai.auth import Settings
+from kankal_ai.contracts import BriefExtraction
+from kankal_ai.provider import StreamEvent
 
 
-def test_search_returns_ranked_passage(
-    client: tuple[TestClient, str, str], capfd: pytest.CaptureFixture[str]
-) -> None:
-    api, token, _ = client
-    response = api.post(
-        "/v1/search",
-        headers={"Authorization": f"Bearer {token}"},
-        json={"query": "How do I reset my password?", "limit": 3},
-    )
-    assert response.status_code == 200
-    results = response.json()["matches"]
-    assert results
-    assert results[0]["document_id"] == "account-access"
-    assert results[0]["score"] > 0
-    logs = capfd.readouterr().out
-    assert '"route": "/v1/search"' in logs
-    assert "How do I reset my password?" not in logs
-    assert token not in logs
-
-
-def test_text_journeys_return_useful_results(
-    client: tuple[TestClient, str, str],
-) -> None:
-    api, token, _ = client
-    headers = {"Authorization": f"Bearer {token}"}
-
-    tagging = api.post(
-        "/v1/text/tags", headers=headers, json={"text": "Reset my password"}
-    )
-    assert tagging.status_code == 200
-    assert tagging.json()["label"] == "account"
-
-    phrases = api.post(
-        "/v1/text/keyphrases",
-        headers=headers,
-        json={"text": "Reset my password and account access", "limit": 3},
-    )
-    assert phrases.status_code == 200
-    assert any("reset" in row["phrase"] for row in phrases.json()["phrases"])
-
-    topics = api.post(
-        "/v1/text/topics",
-        headers=headers,
-        json={"text": "The monthly invoice and billing cycle"},
-    )
-    assert topics.status_code == 200
-    assert topics.json()["sample_topic"] == "billing"
-
-    duplicates = api.post(
-        "/v1/text/duplicates",
-        headers=headers,
-        json={"text": "I cannot log in to my account", "limit": 3},
-    )
-    assert duplicates.status_code == 200
-    assert duplicates.json()["matches"][0]["ticket_id"] == "ticket-1"
-
-
-def test_catalog_recommends_related_item(client: tuple[TestClient, str, str]) -> None:
-    api, token, _ = client
-    response = api.post(
-        "/v1/recommendations",
-        headers={"Authorization": f"Bearer {token}"},
-        json={"item_id": "notebook", "limit": 3},
-    )
-    assert response.status_code == 200
-    assert response.json()["items"][0]["item_id"] == "journal"
-
-
-def test_numeric_journeys_distinguish_inputs(
-    client: tuple[TestClient, str, str],
-) -> None:
-    api, token, _ = client
-    headers = {"Authorization": f"Bearer {token}"}
-
-    normal = api.post(
-        "/v1/anomalies", headers=headers, json={"temperature": 20, "vibration": 40}
-    )
-    unusual = api.post(
-        "/v1/anomalies", headers=headers, json={"temperature": 120, "vibration": 180}
-    )
-    assert normal.status_code == unusual.status_code == 200
-    assert normal.json()["anomaly"] is False
-    assert unusual.json()["anomaly"] is True
-
-    low = api.post("/v1/risks", headers=headers, json={"age": 1, "temperature": 20})
-    high = api.post("/v1/risks", headers=headers, json={"age": 12, "temperature": 85})
-    assert low.status_code == high.status_code == 200
-    assert low.json()["risk"] < high.json()["risk"]
-    assert low.json()["flagged"] is False
-    assert high.json()["flagged"] is True
-
-    price = api.post(
-        "/v1/predictions", headers=headers, json={"quantity": 2, "grade": 2}
-    )
-    assert price.status_code == 200
-    assert 15 < price.json()["estimated_value"] < 30
-
-    forecast = api.post(
-        "/v1/forecasts", headers=headers, json={"series_id": "notebooks", "horizon": 3}
-    )
-    assert forecast.status_code == 200
-    assert len(forecast.json()["values"]) == 3
-    assert forecast.json()["values"][0] < forecast.json()["values"][-1]
-
-
-def test_compute_requires_a_service_token(
-    client: tuple[TestClient, str, str], identity: tuple[str, str, str]
-) -> None:
-    api, _, disallowed = client
-    expired_token = identity[2]
-    missing = api.post("/v1/search", json={"query": "password"})
-    invalid = api.post(
-        "/v1/search",
-        headers={"Authorization": "Bearer not-a-token"},
-        json={"query": "password"},
-    )
-    assert missing.status_code == invalid.status_code == 401
-    assert missing.headers["WWW-Authenticate"] == "Bearer"
-    assert invalid.headers["WWW-Authenticate"] == "Bearer"
-    forbidden = api.post(
-        "/v1/search",
-        headers={"Authorization": f"Bearer {disallowed}"},
-        json={"query": "password"},
-    )
-    assert forbidden.status_code == 403
-    expired = api.post(
-        "/v1/search",
-        headers={"Authorization": f"Bearer {expired_token}"},
-        json={"query": "password"},
-    )
-    assert expired.status_code == 401
-
-
-def test_unknown_signing_key_cannot_force_repeated_identity_fetches(
-    client: tuple[TestClient, str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    api, _, _ = client
-    header = (
-        base64.urlsafe_b64encode(
-            json.dumps({"alg": "RS256", "kid": "unknown"}).encode()
-        )
-        .rstrip(b"=")
-        .decode()
-    )
-    unknown = f"{header}.e30.c2ln"
-    get = AsyncMock(wraps=api.app.state.jwks.client.get)
-    monkeypatch.setattr(api.app.state.jwks.client, "get", get)
-
-    for _ in range(2):
-        response = api.post(
-            "/v1/search",
-            headers={"Authorization": f"Bearer {unknown}"},
-            json={"query": "password"},
-        )
-        assert response.status_code == 401
-    assert get.await_count == 1
-
-
-def test_text_models_abstain_without_known_terms(
-    client: tuple[TestClient, str, str],
-) -> None:
-    api, token, _ = client
-    headers = {"Authorization": f"Bearer {token}"}
-    tagging = api.post("/v1/text/tags", headers=headers, json={"text": "zzzzzzzzzz"})
-    grouping = api.post("/v1/text/topics", headers=headers, json={"text": "zzzzzzzzzz"})
-    assert tagging.status_code == grouping.status_code == 200
-    assert tagging.json() == {"label": "unknown", "score": 0.0}
-    assert grouping.json() == {"group": -1, "sample_topic": "unknown"}
-
-
-def test_input_limits_and_unknown_catalog_item(
-    client: tuple[TestClient, str, str],
-) -> None:
-    api, token, _ = client
-    headers = {"Authorization": f"Bearer {token}"}
-    oversized = api.post("/v1/search", headers=headers, json={"query": "a" * 501})
-    blank = api.post("/v1/search", headers=headers, json={"query": "   "})
-    excessive_body = api.post(
-        "/v1/text/tags", headers=headers, json={"text": "x" * 17000}
-    )
-    unknown = api.post(
-        "/v1/recommendations", headers=headers, json={"item_id": "missing"}
-    )
-    assert oversized.status_code == 422
-    assert "a" * 501 not in oversized.text
-    assert blank.status_code == 422
-    assert excessive_body.status_code == 413
-    assert unknown.status_code == 404
-
-
-def test_readiness_recovers_after_identity_key_expiry(
-    client: tuple[TestClient, str, str],
-) -> None:
-    api, _, _ = client
-    assert api.get("/ready").status_code == 200
-    api.app.state.jwks.refreshed_at = 0
-    assert api.get("/ready").status_code == 200
-    assert api.get("/live").status_code == 200
-
-
-def test_missing_identity_keys_prevent_startup(
-    identity: tuple[str, str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("KANKAL_OIDC_JWKS_URL", "http://127.0.0.1:1/jwks")
-    with pytest.raises(RuntimeError, match="OIDC keys unavailable"):
-        with TestClient(create_app()):
-            pass
-
-
-def test_openapi_and_scalar_describe_ten_protected_journeys(
-    client: tuple[TestClient, str, str],
-) -> None:
-    api, _, _ = client
-    spec = api.get("/openapi.json")
-    docs = api.get("/docs")
-    script = api.get("/static/scalar.js")
-
-    assert spec.status_code == docs.status_code == script.status_code == 200
-    operations = [
-        path for path, methods in spec.json()["paths"].items() if "post" in methods
-    ]
-    assert len(operations) == 10
-    assert all(spec.json()["paths"][path]["post"]["security"] for path in operations)
+def test_health_and_offline_docs(client: tuple[TestClient, str, str]) -> None:
+    app_client, _, _ = client
+    assert app_client.get("/live").json() == {"status": "ok"}
+    assert app_client.get("/ready").json() == {"status": "ready"}
+    docs = app_client.get("/docs")
+    assert docs.status_code == 200
     assert "/static/scalar.js" in docs.text
-    assert "/openapi.json" in docs.text
-    assert "@scalar/api-reference" in script.text
+    assert app_client.get("/static/scalar.js").status_code == 200
 
 
-def test_unexpected_model_error_is_fixed_and_private(
+def test_oidc_auth_and_pre_auth_body_guards(
     client: tuple[TestClient, str, str],
-    monkeypatch: pytest.MonkeyPatch,
-    capfd: pytest.CaptureFixture[str],
-) -> None:
-    api, token, _ = client
-    sensitive = "private customer text"
-
-    def fail(_query: str, _limit: int) -> None:
-        raise RuntimeError(sensitive)
-
-    monkeypatch.setattr(api.app.state.bundle, "search", fail)
-    response = api.post(
-        "/v1/search",
-        headers={"Authorization": f"Bearer {token}"},
-        json={"query": sensitive},
-    )
-    assert response.status_code == 500
-    assert response.json() == {"detail": "Internal server error"}
-    logs = capfd.readouterr().out
-    assert '"outcome": "unexpected"' in logs
-    assert sensitive not in logs
-    assert token not in logs
-
-
-def test_traces_and_metrics_export_without_submitted_text(
-    identity: tuple[str, str, str], collector: list[tuple[str, bytes]]
-) -> None:
-    token, _, _ = identity
-    submitted = "private account question"
-    with TestClient(create_app()) as api:
-        response = api.post(
-            "/v1/search",
-            headers={"Authorization": f"Bearer {token}"},
-            json={"query": submitted},
-        )
-    assert response.status_code == 200
-    assert {path for path, _ in collector} >= {"/v1/traces", "/v1/metrics"}
-    assert all(submitted.encode() not in body for _, body in collector)
-
-
-def test_failed_telemetry_export_does_not_log_endpoint_or_input(
     identity: tuple[str, str, str],
-    monkeypatch: pytest.MonkeyPatch,
-    capfd: pytest.CaptureFixture[str],
-    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app_client, token, disallowed = client
+    _, _, expired = identity
+
+    assert app_client.post("/v1/extract", json={"text": "hello"}).status_code == 401
+    assert (
+        app_client.post(
+            "/v1/extract",
+            headers={"Authorization": f"Bearer {expired}"},
+            json={"text": "hello"},
+        ).status_code
+        == 401
+    )
+    assert (
+        app_client.post(
+            "/v1/extract",
+            headers={"Authorization": f"Bearer {disallowed}"},
+            json={"text": "hello"},
+        ).status_code
+        == 403
+    )
+
+    # Validation error never echoes secret prompt text
+    bad = app_client.post(
+        "/v1/extract",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"text": "", "unexpected_secret": "TOP_SECRET_PROMPT"},
+    )
+    assert bad.status_code == 422
+    assert "TOP_SECRET_PROMPT" not in bad.text
+
+    # Oversized body rejected with 413 (both Content-Length and chunked stream)
+    huge = app_client.post(
+        "/v1/extract",
+        headers={"Authorization": f"Bearer {token}"},
+        content=b"x" * 300_000,
+    )
+    assert huge.status_code == 413
+
+    def oversized_chunks() -> Iterator[bytes]:
+        for _ in range(6):
+            yield b"x" * 60_000
+
+    chunked_huge = app_client.post(
+        "/v1/extract",
+        headers={"Authorization": f"Bearer {token}"},
+        content=oversized_chunks(),
+    )
+    assert chunked_huge.status_code == 413
+
+    negative_len = app_client.post(
+        "/v1/extract",
+        headers={"Authorization": f"Bearer {token}", "Content-Length": "-1"},
+        content=b"{}",
+    )
+    assert negative_len.status_code == 400
+
+
+def test_production_forbids_mock_and_requires_api_key() -> None:
+    base = {
+        "oidc_issuer": "https://auth.example.com",
+        "oidc_audience": "kankal-ai",
+        "oidc_jwks_url": "https://auth.example.com/jwks",
+        "allowed_subjects": "backend-a",
+    }
+    with pytest.raises(ValidationError):
+        Settings(env="production", ai_mock=True, **base)  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        Settings(env="production", ai_mock=False, gemini_api_key=None, **base)  # type: ignore[arg-type]
+    with pytest.raises(ValidationError) as secret_exc:
+        Settings(
+            env="production",
+            ai_mock=False,
+            gemini_api_key="SUPER_SECRET_GEMINI_KEY_VALUE",  # type: ignore[arg-type]
+            oidc_issuer="https://auth.example.com",
+            oidc_audience="   ",
+            oidc_jwks_url="https://auth.example.com/jwks",
+            allowed_subjects="backend-a",
+        )
+    assert "SUPER_SECRET_GEMINI_KEY_VALUE" not in str(secret_exc.value)
+
+
+def test_sse_stream_and_structured_extract_with_telemetry(
+    identity: tuple[str, str, str],
+    collector: list[tuple[str, bytes]],
 ) -> None:
     token, _, _ = identity
-    monkeypatch.setenv("KANKAL_OTLP_ENDPOINT", "http://127.0.0.1:1")
-    submitted = "private telemetry input"
-    with TestClient(create_app()) as api:
-        response = api.post(
-            "/v1/search",
-            headers={"Authorization": f"Bearer {token}"},
-            json={"query": submitted},
+    with TestClient(create_app()) as app_client:
+        with app_client.stream(
+            "POST",
+            "/v1/generate/stream",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-Request-ID": "req-stream-1",
+            },
+            json={"prompt": "Summarize today's sprint launch checklist."},
+        ) as stream_resp:
+            assert stream_resp.status_code == 200
+            assert stream_resp.headers["X-AI-Provider"] == "mock"
+            assert stream_resp.headers["X-Model-Name"] == "gemini-4-hydrogen"
+            raw_sse = "".join(stream_resp.iter_text())
+
+        deltas = [
+            json.loads(line.removeprefix("data: "))["text"]
+            for line in raw_sse.splitlines()
+            if line.startswith('data: {"text":')
+        ]
+        assert "".join(deltas) == "Mock streamed response."
+        assert "event: completed" in raw_sse
+
+        extract_resp = app_client.post(
+            "/v1/extract",
+            headers={"Authorization": f"Bearer {token}", "X-Request-ID": "req-ext-1"},
+            json={
+                "text": "Prepare customer onboarding deck and verify billing webhook.",
+                "focus": "Onboarding",
+            },
         )
-    assert response.status_code == 200
-    output = capfd.readouterr()
-    emitted = output.out + output.err + caplog.text
-    assert '"event":"telemetry_export_issue"' in emitted
-    assert "127.0.0.1:1" not in emitted
-    assert "HTTPConnectionPool" not in emitted
-    assert submitted not in emitted
+        assert extract_resp.status_code == 200
+        data = extract_resp.json()
+        assert data["request_id"] == "req-ext-1"
+        assert data["model"] == "gemini-4-hydrogen"
+        assert "onboarding" in data["brief"]["tags"]
+        assert len(data["brief"]["actions"]) >= 1
+        assert data["output_tokens"] > 0
+
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and len(collector) < 2:
+            time.sleep(0.05)
+
+    paths = {path for path, _ in collector}
+    assert "/v1/traces" in paths
+    assert "/v1/metrics" in paths
+    combined = b"".join(payload for _, payload in collector)
+    assert b"onboarding deck" not in combined
+    assert json.dumps(data).startswith("{")
+
+
+def test_sse_semaphore_releases_on_early_stream_close(
+    identity: tuple[str, str, str],
+) -> None:
+    token, _, _ = identity
+    settings = Settings(max_concurrent_requests=1)  # type: ignore[call-arg]
+    with TestClient(create_app(settings=settings)) as app_client:
+        for idx in range(3):
+            with app_client.stream(
+                "POST",
+                "/v1/generate/stream",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"prompt": f"Check permit release {idx}"},
+            ) as stream_resp:
+                assert stream_resp.status_code == 200
+                # Close early after first line without exhausting iterator
+                first_iter = stream_resp.iter_lines()
+                assert next(first_iter)
+
+
+def test_trace_exception_redaction_and_incomplete_stream_handling(
+    identity: tuple[str, str, str],
+    collector: list[tuple[str, bytes]],
+) -> None:
+    token, _, _ = identity
+    events: list[str] = []
+
+    class FaultyProvider:
+        @property
+        def name(self) -> str:
+            return "faulty"
+
+        @property
+        def model_name(self) -> str:
+            return "gemini-4-hydrogen"
+
+        @property
+        def ready(self) -> bool:
+            return True
+
+        async def stream_text(
+            self,
+            *,
+            prompt: str,
+            system_instruction: str | None,
+            max_output_tokens: int,
+        ) -> AsyncIterator[StreamEvent]:
+            _ = (prompt, system_instruction, max_output_tokens)
+            try:
+                yield StreamEvent(event="delta", text="Partial ")
+            finally:
+                events.append("upstream_closed")
+
+        async def extract_brief(
+            self, *, text: str, focus: str | None
+        ) -> tuple[BriefExtraction, int, int]:
+            _ = (text, focus)
+            raise RuntimeError("LEAKED_COMPLETION_SECRET_PAYLOAD")
+
+        async def aclose(self) -> None:
+            return None
+
+    with TestClient(create_app(provider=FaultyProvider())) as app_client:
+        failed_extract = app_client.post(
+            "/v1/extract",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"text": "Trigger failure"},
+        )
+        assert failed_extract.status_code == 502
+        assert "LEAKED_COMPLETION_SECRET_PAYLOAD" not in failed_extract.text
+
+        with app_client.stream(
+            "POST",
+            "/v1/generate/stream",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"prompt": "Trigger incomplete stream"},
+        ) as stream_resp:
+            raw_sse = "".join(stream_resp.iter_text())
+        assert "event: error" in raw_sse
+        assert "event: completed" not in raw_sse
+        assert "upstream_closed" in events
+
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and not any(
+            p == "/v1/traces" for p, _ in collector
+        ):
+            time.sleep(0.05)
+
+    trace_bytes = b"".join(
+        payload for path, payload in collector if path == "/v1/traces"
+    )
+    assert b"LEAKED_COMPLETION_SECRET_PAYLOAD" not in trace_bytes

@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "jsx-a11y", "unicorn"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "no-console": "error",
+    "no-debugger": "error",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "react/set-state-in-effect": "off"
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/diagnostics/diagnostics.ts",
+        "src/**/*.test.ts",
+        "src/**/*.test.tsx",
+        "src/**/*.stories.ts",
+        "src/**/*.stories.tsx",
+        "src/test/**",
+        "e2e/**",
+        "scripts/**"
+      ],
+      "rules": {
+        "no-console": "off"
+      }
+    },
+    {
+      "files": ["src/features/**/*.ts", "src/features/**/*.tsx"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": ["@connectrpc/*", "@/api/gen/*", "*/api/gen/*"]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/components/ui/**/*.tsx", "src/components/shared/**/*.tsx"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": ["@connectrpc/*", "@/features/*", "@/app/*", "@/api/*"]
+          }
+        ]
+      }
+    }
+  ]
+}

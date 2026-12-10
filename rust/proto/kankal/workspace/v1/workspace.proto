@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package kankal.workspace.v1;
 
-// User-facing workspace operations. Authentication is carried by the session.
+// User-facing workspace operations. Authentication is carried by a session cookie or opt-in bearer token.
 service WorkspaceService {
   rpc SignIn(SignInRequest) returns (SignInResponse);
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
@@ -29,36 +29,55 @@ message Item {
 message SignInRequest {
   string email = 1;
   string password = 2;
+  bool issue_bearer_token = 3;
 }
+
 message GetSessionRequest {}
+
 message SignOutRequest {}
+
 message SignOutResponse {}
+
 message SignInResponse {
   Session session = 1;
+  string session_token = 2;
 }
+
 message GetSessionResponse {
   Session session = 1;
 }
-message ListItemsRequest {}
+
+message ListItemsRequest {
+  int32 limit = 1;
+  string after_id = 2;
+}
+
 message ListItemsResponse {
   repeated Item items = 1;
+  string next_after_id = 2;
 }
+
 message CreateItemRequest {
   string title = 1;
   string description = 2;
 }
+
 message UpdateItemRequest {
   string id = 1;
   string title = 2;
   string description = 3;
 }
+
 message CreateItemResponse {
   Item item = 1;
 }
+
 message UpdateItemResponse {
   Item item = 1;
 }
+
 message DeleteItemRequest {
   string id = 1;
 }
+
 message DeleteItemResponse {}

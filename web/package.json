@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "bun run typecheck && vite build",
-    "lint": "oxlint .storybook src e2e scripts *.config.ts",
+    "build": "vite build",
+    "lint": "oxlint --deny-warnings .storybook src e2e scripts *.config.ts",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",

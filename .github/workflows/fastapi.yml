@@ -38,9 +38,9 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --locked
       - name: Check formatting
-        run: uv run --locked ruff format --check src tests scripts
+        run: uv run --locked ruff format --check src tests
       - name: Lint
-        run: uv run --locked ruff check src tests scripts
+        run: uv run --locked ruff check src tests
       - name: Type check
         run: uv run --locked mypy
       - name: Test API and local HTTP journey
@@ -66,7 +66,7 @@ jobs:
       - name: Build package
         run: uv build --no-sources
       - name: Build container
-        run: docker build -t kankal-ml:test .
+        run: docker build -t kankal-ai:test .
       - name: Retain test report
         if: always()
         uses: actions/upload-artifact@v7

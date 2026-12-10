@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:kankal_ui/kankal_ui.dart';
 
 import '../core/auth/auth_api.dart';
@@ -43,11 +45,74 @@ class KankalApp extends StatefulWidget {
 }
 
 class _KankalAppState extends State<KankalApp> {
-  late final AppServices services = widget.services ?? AppServices();
+  late AppServices services = widget.services ?? AppServices();
+  bool _hydrating = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _hydrate();
+  }
+
+  @override
+  void didUpdateWidget(covariant KankalApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.services != oldWidget.services) {
+      services = widget.services ?? AppServices();
+      _hydrate();
+    }
+  }
+
+  void _hydrate() {
+    _hydrating = true;
+    var completedSync = false;
+    final activeServices = services;
+    unawaited(
+      activeServices.authApi
+          .restoreSession()
+          .then((_) {
+            completedSync = true;
+            if (mounted && identical(services, activeServices) && _hydrating) {
+              setState(() => _hydrating = false);
+            }
+          })
+          .catchError((Object error, StackTrace stack) {
+            completedSync = true;
+            activeServices.diagnostics.recordError(
+              DiagnosticEvent.appError,
+              error,
+              stack,
+            );
+            if (mounted && identical(services, activeServices) && _hydrating) {
+              setState(() => _hydrating = false);
+            }
+          }),
+    );
+    if (completedSync) {
+      _hydrating = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (_hydrating) {
+      return MaterialApp(
+        key: const ValueKey('hydrating-app'),
+        title: 'Kankal',
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        home: Scaffold(
+          appBar: AppBar(title: const Text('Kankal')),
+          body: const Padding(
+            padding: EdgeInsets.all(24),
+            child: AppSkeletonList(label: 'Checking your session'),
+          ),
+        ),
+      );
+    }
+
     return MaterialApp(
+      key: const ValueKey('ready-app'),
       title: 'Kankal',
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

@@ -46,6 +46,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.95.0'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: 'rust -> target'
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Lint
@@ -67,6 +70,8 @@ jobs:
         run: |
           cargo test --locked --test workspace_journey -- --ignored
           cargo build --locked --bin kankal-grpc
+      - name: Verify Protobuf client contract parity
+        run: bun ../scripts/proto-gen.ts --check
       - name: Run browser journey
         env:
           KANKAL_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres

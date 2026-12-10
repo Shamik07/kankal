@@ -7,3 +7,10 @@
 *.p12
 *.pfx
 *.dump
+/.dev/
+dist/
+pytest-results.xml
+web/test-results/
+web/playwright-report/
+web/storybook-static/
+*.tsbuildinfo

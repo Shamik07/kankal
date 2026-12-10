@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_kankal/app/app.dart';
@@ -8,6 +11,12 @@ import 'package:flutter_kankal/core/auth/session.dart';
 class _ExternalAuthApi implements AuthApi {
   @override
   Session? get currentSession => null;
+
+  @override
+  bool get supportsEmailOtp => false;
+
+  @override
+  Future<Session?> restoreSession() => SynchronousFuture<Session?>(null);
 
   @override
   Future<Session> signInWithPassword({
@@ -43,7 +52,30 @@ void main() {
     expect(find.textContaining('LOCAL DEMO'), findsNothing);
     expect(find.textContaining('person@example.com'), findsNothing);
     expect(find.textContaining('demo'), findsNothing);
+    expect(find.text('Email code'), findsNothing);
   });
+
+  testWidgets(
+    'async session restore replaces loading navigator with active initial route',
+    (tester) async {
+      final restoreCompleter = Completer<Session?>();
+      final asyncAuth = _AsyncRestoringAuthApi(restoreCompleter);
+
+      await tester.pumpWidget(
+        KankalApp(services: AppServices(authApi: asyncAuth)),
+      );
+      await tester.pump();
+      expect(find.text('Kankal'), findsOneWidget);
+      expect(find.text('Your items'), findsNothing);
+
+      const restored = Session(userId: 'u-1', email: 'live@example.test');
+      asyncAuth.active = restored;
+      restoreCompleter.complete(restored);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Your items'), findsOneWidget);
+    },
+  );
 
   testWidgets('protected item route returns a signed-out visitor to sign-in', (
     tester,
@@ -54,7 +86,7 @@ void main() {
     final navigator = tester.state<NavigatorState>(
       find.byType(Navigator).first,
     );
-    navigator.pushNamed(AppRoutes.items);
+    unawaited(navigator.pushNamed(AppRoutes.items));
     await tester.pumpAndSettle();
 
     expect(find.text('Welcome back'), findsOneWidget);
@@ -99,4 +131,40 @@ void main() {
     expect(find.text('Email code'), findsOneWidget);
     expect(find.text('person@example.com'), findsOneWidget);
   });
+}
+
+class _AsyncRestoringAuthApi implements AuthApi {
+  _AsyncRestoringAuthApi(this._completer);
+
+  final Completer<Session?> _completer;
+  Session? active;
+
+  @override
+  Session? get currentSession => active;
+
+  @override
+  bool get supportsEmailOtp => false;
+
+  @override
+  Future<Session?> restoreSession() => _completer.future;
+
+  @override
+  Future<Session> signInWithPassword({
+    required String email,
+    required String password,
+  }) async => Session(userId: 'u-1', email: email);
+
+  @override
+  Future<void> requestEmailOtp({required String email}) async {}
+
+  @override
+  Future<Session> signInWithEmailOtp({
+    required String email,
+    required String code,
+  }) async => Session(userId: 'u-1', email: email);
+
+  @override
+  Future<void> signOut() async {
+    active = null;
+  }
 }

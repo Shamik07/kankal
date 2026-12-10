@@ -1177,7 +1177,10 @@ name = "kankal-grpc"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "bytes",
  "hex",
+ "http",
+ "http-body-util",
  "jsonwebtoken",
  "opentelemetry",
  "opentelemetry-otlp",
@@ -1202,6 +1205,7 @@ dependencies = [
  "tonic-prost-build",
  "tonic-reflection",
  "tonic-web",
+ "tower",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",

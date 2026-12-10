@@ -548,6 +548,101 @@ fn public_listener_requires_tls_configuration() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("TLS is required outside loopback"));
 }
 
+#[tokio::test]
+async fn http_gateway_serves_live_and_ready_probes() {
+    let (issuer, jwks_url, _signing_key, key_server) = start_identity_provider().await;
+    let reserved = std::net::TcpListener::bind("127.0.0.1:0").expect("reserve probe address");
+    let address = reserved.local_addr().expect("probe address");
+    drop(reserved);
+    let child = Command::new(env!("CARGO_BIN_EXE_kankal-grpc"))
+        .env_clear()
+        .env("KANKAL_ADDR", format!("0.0.0.0:{}", address.port()))
+        .env("KANKAL_TRUST_PROXY_TLS", "true")
+        .env("KANKAL_TRUSTED_PROXIES", "127.0.0.1")
+        .env("KANKAL_OIDC_ISSUER", &issuer)
+        .env("KANKAL_OIDC_AUDIENCE", "kankal-test")
+        .env("KANKAL_OIDC_JWKS_URL", &jwks_url)
+        .env("KANKAL_ALLOWED_SUBJECTS", "test-service")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("run server behind trusted proxy");
+    let _child = ChildGuard(child);
+
+    let client = reqwest::Client::new();
+    let live = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            if let Ok(resp) = client.get(format!("http://{address}/live")).send().await {
+                break resp;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("live probe responded");
+    assert_eq!(live.status(), 200);
+
+    let ready = client
+        .get(format!("http://{address}/ready"))
+        .send()
+        .await
+        .expect("ready probe responded");
+    assert_eq!(ready.status(), 200);
+
+    // Non-health HTTP endpoints fail closed under KANKAL_TRUST_PROXY_TLS unless x-forwarded-proto is https
+    let missing_proto = client
+        .post(format!(
+            "http://{address}/kankal.workspace.v1.WorkspaceService/GetSession"
+        ))
+        .header("content-type", "application/json")
+        .body("{}")
+        .send()
+        .await
+        .expect("missing forwarded proto response");
+    assert_eq!(missing_proto.status(), 403);
+
+    let insecure_proto = client
+        .post(format!(
+            "http://{address}/kankal.workspace.v1.WorkspaceService/GetSession"
+        ))
+        .header("content-type", "application/json")
+        .header("x-forwarded-proto", "http")
+        .body("{}")
+        .send()
+        .await
+        .expect("http forwarded proto response");
+    assert_eq!(insecure_proto.status(), 403);
+
+    let https_proto = client
+        .post(format!(
+            "http://{address}/kankal.workspace.v1.WorkspaceService/GetSession"
+        ))
+        .header("content-type", "application/json")
+        .header("x-forwarded-proto", "https")
+        .body("{}")
+        .send()
+        .await
+        .expect("https forwarded proto response");
+    assert_ne!(https_proto.status(), 403);
+    key_server.abort();
+}
+
+#[test]
+fn ipnet_supports_cidr_ranges_and_rejects_invalid_prefixes() {
+    use kankal_grpc::workspace::IpNet;
+    use std::net::IpAddr;
+
+    let private_cidr = "172.16.0.0/12".parse::<IpNet>().expect("valid cidr");
+    assert!(private_cidr.contains("172.18.0.3".parse::<IpAddr>().expect("ip")));
+    assert!(!private_cidr.contains("172.32.0.1".parse::<IpAddr>().expect("ip")));
+
+    let exact = "127.0.0.1".parse::<IpNet>().expect("exact ip");
+    assert!(exact.contains("127.0.0.1".parse::<IpAddr>().expect("ip")));
+    assert!(!exact.contains("127.0.0.2".parse::<IpAddr>().expect("ip")));
+
+    assert!("127.0.0.1/33".parse::<IpNet>().is_err());
+}
+
 struct ChildGuard(Child);
 
 impl Drop for ChildGuard {

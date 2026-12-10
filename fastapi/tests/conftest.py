@@ -9,7 +9,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from kankal_ml.app import create_app
+from kankal_ai.app import create_app
 
 
 @pytest.fixture
@@ -34,26 +34,28 @@ def identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[str, str, str]]:
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     issuer = "http://127.0.0.1/test-issuer"
+    monkeypatch.setenv("KANKAL_ENV", "test")
+    monkeypatch.setenv("KANKAL_AI_MOCK", "true")
     monkeypatch.setenv("KANKAL_OIDC_ISSUER", issuer)
-    monkeypatch.setenv("KANKAL_OIDC_AUDIENCE", "kankal-ml")
+    monkeypatch.setenv("KANKAL_OIDC_AUDIENCE", "kankal-ai")
     monkeypatch.setenv(
         "KANKAL_OIDC_JWKS_URL", f"http://127.0.0.1:{server.server_port}/jwks"
     )
     monkeypatch.setenv("KANKAL_ALLOWED_SUBJECTS", "backend-a")
     token = jwt.encode(
-        {"iss": issuer, "aud": "kankal-ml", "sub": "backend-a", "exp": 4102444800},
+        {"iss": issuer, "aud": "kankal-ai", "sub": "backend-a", "exp": 4102444800},
         key,
         algorithm="RS256",
         headers={"kid": "test-key"},
     )
     disallowed = jwt.encode(
-        {"iss": issuer, "aud": "kankal-ml", "sub": "backend-b", "exp": 4102444800},
+        {"iss": issuer, "aud": "kankal-ai", "sub": "backend-b", "exp": 4102444800},
         key,
         algorithm="RS256",
         headers={"kid": "test-key"},
     )
     expired = jwt.encode(
-        {"iss": issuer, "aud": "kankal-ml", "sub": "backend-a", "exp": 1},
+        {"iss": issuer, "aud": "kankal-ai", "sub": "backend-a", "exp": 1},
         key,
         algorithm="RS256",
         headers={"kid": "test-key"},

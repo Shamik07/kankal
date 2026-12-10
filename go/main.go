@@ -173,6 +173,10 @@ func NewRouter(token string, store ItemStore) http.Handler {
 }
 
 func writeStoreError(c *gin.Context, err error) {
+	if errors.Is(err, errStoreFull) {
+		writeError(c, http.StatusConflict, "capacity_reached", "item store capacity of 1000 items reached")
+		return
+	}
 	var postgresError *pgconn.PgError
 	if errors.As(err, &postgresError) {
 		writeError(c, http.StatusInternalServerError, "internal_error", "an unexpected error occurred")

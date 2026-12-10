@@ -200,3 +200,24 @@ func TestPublicAPIDocumentation(t *testing.T) {
 		t.Fatal("documentation page does not load the published OpenAPI document")
 	}
 }
+
+func TestItemStoreEnforcesCapacityLimit(t *testing.T) {
+	store := NewMemoryStore()
+	router := NewRouter("starter-secret-that-is-at-least-32-chars", store)
+	for i := 0; i < maxStoredItems; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/items", strings.NewReader(`{"title":"Item"}`))
+		req.Header.Set("Authorization", "Bearer starter-secret-that-is-at-least-32-chars")
+		resp := httptest.NewRecorder()
+		router.ServeHTTP(resp, req)
+		if resp.Code != http.StatusCreated {
+			t.Fatalf("create %d: got %d, want 201", i, resp.Code)
+		}
+	}
+	overflow := httptest.NewRequest(http.MethodPost, "/api/items", strings.NewReader(`{"title":"Overflow"}`))
+	overflow.Header.Set("Authorization", "Bearer starter-secret-that-is-at-least-32-chars")
+	overflowResp := httptest.NewRecorder()
+	router.ServeHTTP(overflowResp, overflow)
+	if overflowResp.Code != http.StatusConflict {
+		t.Fatalf("overflow create: got %d, want 409", overflowResp.Code)
+	}
+}

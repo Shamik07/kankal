@@ -6,7 +6,10 @@ rust-version = "1.95"
 
 [dependencies]
 argon2 = "0.5"
+bytes = "1.12"
 hex = "0.4"
+http = "1.5"
+http-body-util = "0.1"
 jsonwebtoken = { version = "11.1.0", default-features = false, features = ["rust_crypto"] }
 opentelemetry = { version = "0.33.0", default-features = false, features = ["metrics", "trace"] }
 opentelemetry-otlp = { version = "0.33.0", default-features = false, features = ["grpc-tonic", "metrics", "trace", "tls-ring"] }
@@ -26,6 +29,7 @@ tonic-health = "0.14.6"
 tonic-prost = "0.14.6"
 tonic-reflection = "0.14.6"
 tonic-web = "0.14"
+tower = "0.5"
 tracing = "0.1.44"
 tracing-opentelemetry = { version = "0.34.0", default-features = false }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
@@ -39,3 +43,11 @@ tonic-prost-build = "0.14.6"
 opentelemetry-proto = { version = "0.33.0", default-features = false, features = ["gen-tonic", "metrics", "trace"] }
 rand = "0.8.8"
 rsa = "0.9.10"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unwrap_used = "deny"

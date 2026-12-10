@@ -30,27 +30,13 @@ use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 const MAX_ITEMS: usize = 1_000;
 
 #[derive(Clone)]
-pub struct ItemHandler {
-    auth: auth::Authenticator,
-    store: Arc<Mutex<Store>>,
+pub(crate) struct RpcTelemetry {
     duration: Histogram<f64>,
 }
 
-pub fn item_service(auth: auth::Authenticator) -> ItemsServiceServer<ItemHandler> {
-    ItemsServiceServer::new(ItemHandler::new(auth)).max_decoding_message_size(16 * 1024)
-}
-
-#[derive(Default)]
-struct Store {
-    next_id: u64,
-    items: BTreeMap<u64, Item>,
-}
-
-impl ItemHandler {
-    pub fn new(auth: auth::Authenticator) -> Self {
+impl RpcTelemetry {
+    pub(crate) fn new() -> Self {
         Self {
-            auth,
-            store: Arc::new(Mutex::new(Store::default())),
             duration: opentelemetry::global::meter("kankal-grpc")
                 .f64_histogram("grpc.server.call.duration")
                 .with_unit("s")
@@ -58,7 +44,7 @@ impl ItemHandler {
         }
     }
 
-    fn observe<T>(
+    pub(crate) fn observe<T>(
         &self,
         method: &'static str,
         started: Instant,
@@ -76,7 +62,34 @@ impl ItemHandler {
     }
 }
 
-fn grpc_status_name(code: Code) -> &'static str {
+#[derive(Clone)]
+pub struct ItemHandler {
+    auth: auth::Authenticator,
+    store: Arc<Mutex<Store>>,
+    telemetry: RpcTelemetry,
+}
+
+pub fn item_service(auth: auth::Authenticator) -> ItemsServiceServer<ItemHandler> {
+    ItemsServiceServer::new(ItemHandler::new(auth)).max_decoding_message_size(16 * 1024)
+}
+
+#[derive(Default)]
+struct Store {
+    next_id: u64,
+    items: BTreeMap<u64, Item>,
+}
+
+impl ItemHandler {
+    pub fn new(auth: auth::Authenticator) -> Self {
+        Self {
+            auth,
+            store: Arc::new(Mutex::new(Store::default())),
+            telemetry: RpcTelemetry::new(),
+        }
+    }
+}
+
+pub(crate) fn grpc_status_name(code: Code) -> &'static str {
     match code {
         Code::Ok => "OK",
         Code::Cancelled => "CANCELLED",
@@ -116,7 +129,7 @@ impl Extractor for TraceMetadata<'_> {
     }
 }
 
-fn start_call(metadata: &MetadataMap) -> Instant {
+pub(crate) fn start_call(metadata: &MetadataMap) -> Instant {
     opentelemetry::global::get_text_map_propagator(|propagator| {
         let parent = propagator.extract(&TraceMetadata(metadata));
         // No OpenTelemetry layer is expected when export is disabled.
@@ -148,7 +161,8 @@ impl ItemRpc for ItemHandler {
             }))
         }
         .await;
-        self.observe("kankal.items.v1.ItemsService/ListItems", started, &result);
+        self.telemetry
+            .observe("kankal.items.v1.ItemsService/ListItems", started, &result);
         result
     }
 
@@ -184,7 +198,8 @@ impl ItemRpc for ItemHandler {
             Ok(Response::new(CreateItemResponse { item: Some(item) }))
         }
         .await;
-        self.observe("kankal.items.v1.ItemsService/CreateItem", started, &result);
+        self.telemetry
+            .observe("kankal.items.v1.ItemsService/CreateItem", started, &result);
         result
     }
 
@@ -213,7 +228,8 @@ impl ItemRpc for ItemHandler {
             }))
         }
         .await;
-        self.observe("kankal.items.v1.ItemsService/GetItem", started, &result);
+        self.telemetry
+            .observe("kankal.items.v1.ItemsService/GetItem", started, &result);
         result
     }
 
@@ -244,7 +260,8 @@ impl ItemRpc for ItemHandler {
             }))
         }
         .await;
-        self.observe("kankal.items.v1.ItemsService/UpdateItem", started, &result);
+        self.telemetry
+            .observe("kankal.items.v1.ItemsService/UpdateItem", started, &result);
         result
     }
 
@@ -270,7 +287,8 @@ impl ItemRpc for ItemHandler {
             Ok(Response::new(DeleteItemResponse {}))
         }
         .await;
-        self.observe("kankal.items.v1.ItemsService/DeleteItem", started, &result);
+        self.telemetry
+            .observe("kankal.items.v1.ItemsService/DeleteItem", started, &result);
         result
     }
 }

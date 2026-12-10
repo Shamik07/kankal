@@ -41,15 +41,39 @@ func (s *PostgresStore) Ping(ctx context.Context) error { return s.pool.Ping(ctx
 func (s *PostgresStore) Create(ctx context.Context, input itemInput) (Item, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Item{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(7546525)"); err != nil {
+		return Item{}, err
+	}
 	item := Item{ID: newID(), Title: input.Title, Description: input.Description}
-	_, err := s.pool.Exec(ctx, "INSERT INTO items (id, title, description) VALUES ($1, $2, $3)", item.ID, item.Title, item.Description)
-	return item, err
+	tag, err := tx.Exec(
+		ctx,
+		"INSERT INTO items (id, title, description) SELECT $1, $2, $3 WHERE (SELECT count(*) FROM items) < $4",
+		item.ID,
+		item.Title,
+		item.Description,
+		maxStoredItems,
+	)
+	if err != nil {
+		return Item{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return Item{}, errStoreFull
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Item{}, err
+	}
+	return item, nil
 }
 
 func (s *PostgresStore) List(ctx context.Context) ([]Item, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	rows, err := s.pool.Query(ctx, "SELECT id, title, description FROM items ORDER BY creation_order")
+	rows, err := s.pool.Query(ctx, "SELECT id, title, description FROM items ORDER BY creation_order LIMIT $1", maxStoredItems)
 	if err != nil {
 		return nil, err
 	}

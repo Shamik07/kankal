@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:kankal_ui/kankal_ui.dart';
 import 'package:stacked/stacked.dart';
@@ -26,7 +28,7 @@ class ItemsView extends StatelessWidget {
     BuildContext context,
   ) => ViewModelBuilder<ItemsViewModel>.reactive(
     viewModelBuilder: () => ItemsViewModel(authApi, itemsApi, diagnostics),
-    onViewModelReady: (model) => model.load(),
+    onViewModelReady: (model) => unawaited(model.load()),
     builder:
         (context, model, _) => Scaffold(
           appBar: AppBar(
@@ -37,7 +39,7 @@ class ItemsView extends StatelessWidget {
                 icon: const Icon(Icons.logout),
                 label: const Text('Sign out'),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
             ],
           ),
           body: Center(
@@ -48,43 +50,38 @@ class ItemsView extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final heading = Text(
-                          'A small list, ready to grow.',
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        );
-                        final action = AppButton(
-                          label: 'New item',
-                          icon: Icons.add,
-                          onPressed: () => _openEditor(context, model),
-                          expand: constraints.maxWidth < 560,
-                        );
-                        if (constraints.maxWidth < 560) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              heading,
-                              const SizedBox(height: 16),
-                              action,
-                            ],
-                          );
-                        }
-                        return Row(
-                          children: [Expanded(child: heading), action],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 20),
-                    if (model.errorMessage != null) ...[
-                      AppErrorState(
-                        title: 'Something went wrong',
-                        message: model.errorMessage!,
-                        onRetry: model.load,
+                    if (model.errorMessage != null ||
+                        (model.isBusy && !model.hasLoaded) ||
+                        model.items.isNotEmpty) ...[
+                      LayoutBuilder(
+                        builder:
+                            (context, constraints) => Align(
+                              alignment: Alignment.centerRight,
+                              child: AppButton(
+                                label: 'New item',
+                                icon: Icons.add,
+                                onPressed:
+                                    (model.isBusy && !model.hasLoaded) ||
+                                            model.errorMessage != null
+                                        ? null
+                                        : () => _openEditor(context, model),
+                                expand: constraints.maxWidth < 560,
+                              ),
+                            ),
                       ),
-                    ] else if (model.isBusy && !model.hasLoaded)
+                      const SizedBox(height: 16),
+                    ],
+                    if (model.errorMessage != null)
+                      Expanded(
+                        child: AppErrorState(
+                          title: 'Something went wrong',
+                          message: model.errorMessage!,
+                          onRetry: model.load,
+                        ),
+                      )
+                    else if (model.isBusy && !model.hasLoaded)
                       const Expanded(
-                        child: AppLoadingIndicator(label: 'Loading your items'),
+                        child: AppSkeletonList(label: 'Loading your items'),
                       )
                     else if (model.items.isEmpty)
                       Expanded(
@@ -103,24 +100,16 @@ class ItemsView extends StatelessWidget {
                       Expanded(
                         child: ListView.separated(
                           itemCount: model.items.length,
-                          separatorBuilder:
-                              (_, _) => const SizedBox(height: 10),
-                          itemBuilder:
-                              (context, index) => _ItemCard(
-                                item: model.items[index],
-                                onEdit:
-                                    () => _edit(
-                                      context,
-                                      model,
-                                      model.items[index],
-                                    ),
-                                onDelete:
-                                    () => _delete(
-                                      context,
-                                      model,
-                                      model.items[index],
-                                    ),
-                              ),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) {
+                            final current = model.items[index];
+                            return _ItemCard(
+                              item: current,
+                              isDeleting: model.isDeleting(current.id),
+                              onEdit: () => _edit(context, model, current),
+                              onDelete: () => _delete(context, model, current),
+                            );
+                          },
                         ),
                       ),
                   ],
@@ -132,11 +121,18 @@ class ItemsView extends StatelessWidget {
   );
 
   Future<void> _signOut(BuildContext context, ItemsViewModel model) async {
-    await model.signOut();
-    if (context.mounted && model.errorMessage == null) {
-      Navigator.of(
+    final ok = await model.signOut();
+    if (!context.mounted) return;
+    if (ok || authApi.currentSession == null) {
+      await Navigator.of(
         context,
       ).pushNamedAndRemoveUntil(AppRoutes.signIn, (_) => false);
+      return;
+    }
+    if (model.actionErrorMessage != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(model.actionErrorMessage!)));
     }
   }
 
@@ -144,11 +140,18 @@ class ItemsView extends StatelessWidget {
     BuildContext context,
     ItemsViewModel model, {
     String? itemId,
-  }) => Navigator.of(
-    context,
-  ).pushNamed(AppRoutes.editItem, arguments: itemId).then((_) {
-    if (context.mounted) model.load();
-  });
+  }) {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    unawaited(
+      Navigator.of(
+        context,
+      ).pushNamed(AppRoutes.editItem, arguments: itemId).then((_) {
+        if (context.mounted) {
+          unawaited(model.load());
+        }
+      }),
+    );
+  }
 
   void _edit(BuildContext context, ItemsViewModel model, Item item) =>
       _openEditor(context, model, itemId: item.id);
@@ -161,130 +164,101 @@ class ItemsView extends StatelessWidget {
     final confirm = await showDialog<bool>(
       context: context,
       builder:
-          (context) => AppConfirmationDialog(
+          (dialogContext) => AppConfirmationDialog(
             title: 'Delete this item?',
-            message: '“${item.title}” will be removed from this demo list.',
+            message: '“${item.title}” will be removed from your workspace.',
             cancelLabel: 'Keep item',
             confirmLabel: 'Delete',
             isDestructive: true,
-            onCancel: () => Navigator.pop(context, false),
-            onConfirm: () => Navigator.pop(context, true),
+            onCancel: () => Navigator.pop(dialogContext, false),
+            onConfirm: () => Navigator.pop(dialogContext, true),
           ),
     );
     if (confirm != true) return;
-    try {
-      final deleted = await itemsApi.delete(item.id);
-      if (deleted) {
-        diagnostics.record(DiagnosticEvent.itemDeleteSucceeded);
-      } else {
-        diagnostics.record(DiagnosticEvent.itemDeleteFailed);
-      }
-      await model.load();
-      if (context.mounted && deleted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Item deleted')));
-      } else if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This item could not be deleted.')),
-        );
-      }
-    } catch (error, stackTrace) {
-      diagnostics.recordError(
-        DiagnosticEvent.itemDeleteFailed,
-        error,
-        stackTrace,
-      );
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not delete this item. Please try again.'),
+    final deleted = await model.deleteItem(item.id);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            deleted
+                ? 'Item deleted'
+                : (model.actionErrorMessage ?? 'Could not delete this item.'),
           ),
-        );
-      }
-    }
+        ),
+      );
   }
 }
 
 class _ItemCard extends StatelessWidget {
   const _ItemCard({
     required this.item,
+    required this.isDeleting,
     required this.onEdit,
     required this.onDelete,
   });
+
   final Item item;
+  final bool isDeleting;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < 520) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const CircleAvatar(child: Icon(Icons.check)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.title,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            item.description.isEmpty
-                                ? 'No description'
-                                : item.description,
-                          ),
-                        ],
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 520) {
+            return Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(item.title, style: theme.textTheme.titleMedium),
+                  if (item.description.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      item.description,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: _actions(),
-                ),
-              ],
-            ),
-          );
-        }
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: _actions(),
+                  ),
+                ],
+              ),
+            );
+          }
 
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 8,
-          ),
-          leading: const CircleAvatar(child: Icon(Icons.check)),
-          title: Text(item.title),
-          subtitle: Text(
-            item.description.isEmpty ? 'No description' : item.description,
-          ),
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: _actions()),
-        );
-      },
-    ),
-  );
+          return ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 8,
+            ),
+            title: Text(item.title),
+            subtitle: item.description.isEmpty ? null : Text(item.description),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: _actions()),
+          );
+        },
+      ),
+    );
+  }
 
   List<Widget> _actions() => [
     IconButton(
       tooltip: 'Edit ${item.title}',
-      onPressed: onEdit,
+      onPressed: isDeleting ? null : onEdit,
       icon: const Icon(Icons.edit_outlined),
     ),
     IconButton(
       tooltip: 'Delete ${item.title}',
-      onPressed: onDelete,
+      onPressed: isDeleting ? null : onDelete,
       icon: const Icon(Icons.delete_outline),
     ),
   ];

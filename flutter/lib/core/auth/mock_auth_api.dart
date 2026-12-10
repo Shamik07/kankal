@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'auth_api.dart';
 import 'auth_failure.dart';
 import 'session.dart';
@@ -17,6 +19,13 @@ final class MockAuthApi implements AuthApi {
 
   @override
   Session? get currentSession => _currentSession;
+
+  @override
+  bool get supportsEmailOtp => true;
+
+  @override
+  Future<Session?> restoreSession() =>
+      SynchronousFuture<Session?>(_currentSession);
 
   @override
   Future<Session> signInWithPassword({

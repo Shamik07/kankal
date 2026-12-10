@@ -1,16 +1,15 @@
 [project]
-name = "kankal-ml"
-version = "0.1.0"
-description = "Standalone offline AI/ML API starter"
-requires-python = ">=3.14,<3.15"
+name = "kankal-ai"
+version = "0.2.0"
+description = "Async Gemini Interactions SSE streaming and structured output API starter"
+requires-python = ">=3.12,<3.15"
 dependencies = [
   "fastapi>=0.141.1,<0.142",
   "uvicorn>=0.54,<0.55",
   "pydantic-settings>=2.15,<2.16",
   "httpx>=0.28,<0.29",
   "PyJWT[crypto]>=2.12,<3",
-  "scikit-learn>=1.9.1,<1.10",
-  "skops>=0.16,<0.17",
+  "google-genai>=3.8.0,<4.0",
   "scalar-fastapi>=1.9.1,<1.10",
   "opentelemetry-sdk>=1.45,<1.46",
   "opentelemetry-exporter-otlp-proto-http>=1.45,<1.46",
@@ -29,19 +28,19 @@ dev = [
 testpaths = ["tests"]
 
 [tool.ruff]
-target-version = "py314"
+target-version = "py312"
 line-length = 88
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "S"]
+select = ["E", "F", "I", "UP", "B", "S", "T20", "BLE", "ASYNC"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
 
 [tool.mypy]
-python_version = "3.14"
+python_version = "3.12"
 strict = true
-packages = ["kankal_ml"]
+packages = ["kankal_ai"]
 ignore_missing_imports = true
 
 [build-system]

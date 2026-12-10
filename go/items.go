@@ -4,8 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"sync"
 )
+
+const maxStoredItems = 1000
+
+var errStoreFull = errors.New("item store capacity reached")
 
 type ItemStore interface {
 	Ping(context.Context) error
@@ -37,9 +42,12 @@ func (s *MemoryStore) Ping(context.Context) error { return nil }
 func (s *MemoryStore) Create(_ context.Context, input itemInput) (Item, error) {
 	item := Item{ID: newID(), Title: input.Title, Description: input.Description}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.items) >= maxStoredItems {
+		return Item{}, errStoreFull
+	}
 	s.items[item.ID] = item
 	s.order = append(s.order, item.ID)
-	s.mu.Unlock()
 	return item, nil
 }
 func (s *MemoryStore) List(context.Context) ([]Item, error) {

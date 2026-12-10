@@ -1,0 +1,49 @@
+#!/usr/bin/env sh
+set -eu
+
+export PATH="$HOME/.bun/bin:$HOME/fvm/default/bin:$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+STAGED="$(git diff --cached --name-only --diff-filter=ACM)"
+if [ -z "$STAGED" ]; then
+  exit 0
+fi
+
+TMP_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/kankal-precommit.XXXXXX")"
+cleanup() {
+  rm -rf "$TMP_STAGE"
+}
+trap cleanup EXIT
+
+git checkout-index --all --prefix="$TMP_STAGE/"
+
+bun "$TMP_STAGE/scripts/check-guardrails.ts"
+
+if printf '%s\n' "$STAGED" | grep -q '^web/'; then
+  if [ -x "$REPO_ROOT/web/node_modules/.bin/oxlint" ]; then
+    "$REPO_ROOT/web/node_modules/.bin/oxlint" --deny-warnings -c "$TMP_STAGE/web/.oxlintrc.json" "$TMP_STAGE/web/src"
+  fi
+fi
+
+if printf '%s\n' "$STAGED" | grep -q '^go/' && [ -d "$TMP_STAGE/go" ]; then
+  gofmt_out="$(cd "$TMP_STAGE/go" && gofmt -l .)"
+  if [ -n "$gofmt_out" ]; then
+    echo "gofmt required on staged Go files: $gofmt_out" >&2
+    exit 1
+  fi
+fi
+
+if printf '%s\n' "$STAGED" | grep -q '^rust/.*\.rs$'; then
+  printf '%s\n' "$STAGED" | grep '^rust/.*\.rs$' | while IFS= read -r rel_rs; do
+    if [ -f "$TMP_STAGE/$rel_rs" ]; then
+      rustfmt --edition 2024 --check "$TMP_STAGE/$rel_rs"
+    fi
+  done
+fi
+
+if printf '%s\n' "$STAGED" | grep -q '^fastapi/.*\.py$' && [ -d "$TMP_STAGE/fastapi" ]; then
+  uv run --project "$REPO_ROOT/fastapi" --locked ruff format --check "$TMP_STAGE/fastapi/src" "$TMP_STAGE/fastapi/tests"
+  uv run --project "$REPO_ROOT/fastapi" --locked ruff check "$TMP_STAGE/fastapi/src" "$TMP_STAGE/fastapi/tests"
+fi

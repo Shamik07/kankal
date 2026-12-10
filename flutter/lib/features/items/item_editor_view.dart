@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:kankal_ui/kankal_ui.dart';
 import 'package:stacked/stacked.dart';
@@ -22,7 +24,7 @@ class ItemEditorView extends StatelessWidget {
       ViewModelBuilder<ItemEditorViewModel>.reactive(
         viewModelBuilder:
             () => ItemEditorViewModel(itemsApi, diagnostics, itemId: itemId),
-        onViewModelReady: (model) => model.load(),
+        onViewModelReady: (model) => unawaited(model.load()),
         builder: (context, model, _) => _EditorContent(model: model),
       );
 }
@@ -66,13 +68,15 @@ class _EditorContentState extends State<_EditorContent> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     if (await widget.model.save(_title.text, _description.text) && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            widget.model.isEditing ? 'Changes saved' : 'Item created',
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              widget.model.isEditing ? 'Changes saved' : 'Item created',
+            ),
           ),
-        ),
-      );
+        );
       Navigator.of(context).pop();
     }
   }
@@ -90,7 +94,7 @@ class _EditorContentState extends State<_EditorContent> {
             constraints: const BoxConstraints(maxWidth: 620),
             child:
                 model.isBusy && model.isEditing && model.item == null
-                    ? const AppLoadingIndicator(label: 'Loading item')
+                    ? const AppSkeletonList(label: 'Loading item', itemCount: 1)
                     : model.errorMessage != null &&
                         model.itemId != null &&
                         model.item == null
@@ -101,21 +105,13 @@ class _EditorContentState extends State<_EditorContent> {
                     )
                     : Card(
                       child: Padding(
-                        padding: const EdgeInsets.all(28),
+                        padding: const EdgeInsets.all(24),
                         child: Form(
                           key: _formKey,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                model.isEditing
-                                    ? 'Make it yours'
-                                    : 'Add to your list',
-                                style:
-                                    Theme.of(context).textTheme.headlineSmall,
-                              ),
-                              const SizedBox(height: 20),
                               AppTextField(
                                 label: 'Title',
                                 controller: _title,
@@ -136,7 +132,7 @@ class _EditorContentState extends State<_EditorContent> {
                               ),
                               if (model.errorMessage != null)
                                 Padding(
-                                  padding: const EdgeInsets.only(top: 12),
+                                  padding: const EdgeInsets.only(top: 16),
                                   child: Text(
                                     model.errorMessage!,
                                     style: TextStyle(
@@ -145,7 +141,7 @@ class _EditorContentState extends State<_EditorContent> {
                                     ),
                                   ),
                                 ),
-                              const SizedBox(height: 20),
+                              const SizedBox(height: 24),
                               AppButton(
                                 label:
                                     model.isEditing

@@ -1,0 +1,21 @@
+{$SITE_ADDR::8080} {
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	handle /kankal.workspace.v1.WorkspaceService/* {
+		reverse_proxy {$API_UPSTREAM:127.0.0.1:50051}
+	}
+
+	handle {
+		root * {$STATIC_DIR:web/dist}
+		try_files {path} /index.html
+		file_server
+	}
+}

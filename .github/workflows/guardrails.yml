@@ -1,0 +1,26 @@
+name: Guardrails
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guardrails-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guardrails:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Run guardrail unit tests
+        run: bun test scripts/check-guardrails.test.ts
+      - name: Verify architecture, tokens, logging, and doc parity
+        run: bun scripts/check-guardrails.ts

@@ -22,7 +22,7 @@ jobs:
         working-directory: flutter
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Flutter from FVM version
         uses: subosito/flutter-action@v2
@@ -48,11 +48,8 @@ jobs:
           flutter analyze
           dart analyze packages/kankal_ui
 
-      - name: Test authentication, items, and diagnostics
-        run: flutter test test/core/auth/mock_auth_api_test.dart test/core/items/mock_items_api_test.dart test/core/diagnostics/diagnostics_test.dart
-
-      - name: Test application widgets and view models
-        run: flutter test test/widget_test.dart test/features/items/items_view_model_test.dart test/features/items/item_editor_view_model_test.dart
+      - name: Test application and core boundaries
+        run: flutter test
 
       - name: Test shared UI package
         run: flutter test packages/kankal_ui/test
@@ -93,7 +90,7 @@ jobs:
         working-directory: flutter
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Flutter from FVM version
         uses: subosito/flutter-action@v2

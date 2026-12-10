@@ -16,6 +16,8 @@ class SignInViewModel extends BaseViewModel {
   String? errorMessage;
   String? successMessage;
 
+  bool get supportsEmailOtp => _authApi.supportsEmailOtp;
+
   void selectMethod(SignInMethod value) {
     method = value;
     errorMessage = null;

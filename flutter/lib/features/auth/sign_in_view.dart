@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:kankal_ui/kankal_ui.dart';
 import 'package:stacked/stacked.dart';
@@ -73,9 +75,11 @@ class _SignInContentState extends State<_SignInContent> {
     if (success &&
         mounted &&
         (model.method == SignInMethod.password || wasCodeSubmission)) {
-      Navigator.of(
-        context,
-      ).pushNamedAndRemoveUntil(AppRoutes.items, (_) => false);
+      unawaited(
+        Navigator.of(
+          context,
+        ).pushNamedAndRemoveUntil(AppRoutes.items, (_) => false),
+      );
     }
   }
 
@@ -120,27 +124,31 @@ class _SignInContentState extends State<_SignInContent> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Choose how you’d like to sign in.',
+              model.supportsEmailOtp
+                  ? 'Choose how you’d like to sign in.'
+                  : 'Sign in with your workspace email and password.',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
-            const SizedBox(height: 20),
-            SegmentedButton<SignInMethod>(
-              segments: const [
-                ButtonSegment(
-                  value: SignInMethod.password,
-                  label: Text('Password'),
-                ),
-                ButtonSegment(
-                  value: SignInMethod.emailOtp,
-                  label: Text('Email code'),
-                ),
-              ],
-              selected: {model.method},
-              onSelectionChanged:
-                  model.isBusy
-                      ? null
-                      : (selection) => model.selectMethod(selection.first),
-            ),
+            if (model.supportsEmailOtp) ...[
+              const SizedBox(height: 20),
+              SegmentedButton<SignInMethod>(
+                segments: const [
+                  ButtonSegment(
+                    value: SignInMethod.password,
+                    label: Text('Password'),
+                  ),
+                  ButtonSegment(
+                    value: SignInMethod.emailOtp,
+                    label: Text('Email code'),
+                  ),
+                ],
+                selected: {model.method},
+                onSelectionChanged:
+                    model.isBusy
+                        ? null
+                        : (selection) => model.selectMethod(selection.first),
+              ),
+            ],
             const SizedBox(height: 20),
             AppTextField(
               label: 'Email address',

@@ -11,10 +11,14 @@ class ItemsViewModel extends BaseViewModel {
   final AuthApi _authApi;
   final ItemsApi _itemsApi;
   final Diagnostics _diagnostics;
+  final Set<String> _deletingIds = {};
   List<Item> items = const [];
   bool hasLoaded = false;
   String? errorMessage;
+  String? actionErrorMessage;
   int _latestLoadId = 0;
+
+  bool isDeleting(String id) => _deletingIds.contains(id);
 
   Future<void> load() async {
     final loadId = ++_latestLoadId;
@@ -40,19 +44,50 @@ class ItemsViewModel extends BaseViewModel {
     }
   }
 
-  Future<void> signOut() async {
-    errorMessage = null;
+  Future<bool> deleteItem(String id) async {
+    if (_deletingIds.contains(id)) return false;
+    _deletingIds.add(id);
+    actionErrorMessage = null;
+    notifyListeners();
+    try {
+      final deleted = await _itemsApi.delete(id);
+      if (deleted) {
+        items = items.where((entry) => entry.id != id).toList();
+        _diagnostics.record(DiagnosticEvent.itemDeleteSucceeded);
+        return true;
+      }
+      actionErrorMessage = 'This item could not be deleted.';
+      _diagnostics.record(DiagnosticEvent.itemDeleteFailed);
+      return false;
+    } catch (error, stackTrace) {
+      actionErrorMessage = 'Could not delete this item. Please try again.';
+      _diagnostics.recordError(
+        DiagnosticEvent.itemDeleteFailed,
+        error,
+        stackTrace,
+      );
+      return false;
+    } finally {
+      _deletingIds.remove(id);
+      notifyListeners();
+    }
+  }
+
+  Future<bool> signOut() async {
+    actionErrorMessage = null;
     setBusy(true);
     try {
       await _authApi.signOut();
       _diagnostics.record(DiagnosticEvent.authSignOutSucceeded);
+      return true;
     } catch (error, stackTrace) {
-      errorMessage = 'You could not be signed out. Please try again.';
+      actionErrorMessage = 'You could not be signed out. Please try again.';
       _diagnostics.recordError(
         DiagnosticEvent.authSignOutFailed,
         error,
         stackTrace,
       );
+      return false;
     } finally {
       setBusy(false);
     }

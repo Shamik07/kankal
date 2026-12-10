@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kankal/workspace/v1/workspace.proto.
  */
 export const file_kankal_workspace_v1_workspace: GenFile = /*@__PURE__*/
-  fileDesc("CiNrYW5rYWwvd29ya3NwYWNlL3YxL3dvcmtzcGFjZS5wcm90bxITa2Fua2FsLndvcmtzcGFjZS52MSIkCgdTZXNzaW9uEgoKAmlkGAEgASgJEg0KBWVtYWlsGAIgASgJIl4KBEl0ZW0SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSEgoKY3JlYXRlZF9hdBgEIAEoCRISCgp1cGRhdGVkX2F0GAUgASgJIjAKDVNpZ25JblJlcXVlc3QSDQoFZW1haWwYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiEwoRR2V0U2Vzc2lvblJlcXVlc3QiEAoOU2lnbk91dFJlcXVlc3QiEQoPU2lnbk91dFJlc3BvbnNlIj8KDlNpZ25JblJlc3BvbnNlEi0KB3Nlc3Npb24YASABKAsyHC5rYW5rYWwud29ya3NwYWNlLnYxLlNlc3Npb24iQwoSR2V0U2Vzc2lvblJlc3BvbnNlEi0KB3Nlc3Npb24YASABKAsyHC5rYW5rYWwud29ya3NwYWNlLnYxLlNlc3Npb24iEgoQTGlzdEl0ZW1zUmVxdWVzdCI9ChFMaXN0SXRlbXNSZXNwb25zZRIoCgVpdGVtcxgBIAMoCzIZLmthbmthbC53b3Jrc3BhY2UudjEuSXRlbSI3ChFDcmVhdGVJdGVtUmVxdWVzdBINCgV0aXRsZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCSJDChFVcGRhdGVJdGVtUmVxdWVzdBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCSI9ChJDcmVhdGVJdGVtUmVzcG9uc2USJwoEaXRlbRgBIAEoCzIZLmthbmthbC53b3Jrc3BhY2UudjEuSXRlbSI9ChJVcGRhdGVJdGVtUmVzcG9uc2USJwoEaXRlbRgBIAEoCzIZLmthbmthbC53b3Jrc3BhY2UudjEuSXRlbSIfChFEZWxldGVJdGVtUmVxdWVzdBIKCgJpZBgBIAEoCSIUChJEZWxldGVJdGVtUmVzcG9uc2UykwUKEFdvcmtzcGFjZVNlcnZpY2USUQoGU2lnbkluEiIua2Fua2FsLndvcmtzcGFjZS52MS5TaWduSW5SZXF1ZXN0GiMua2Fua2FsLndvcmtzcGFjZS52MS5TaWduSW5SZXNwb25zZRJdCgpHZXRTZXNzaW9uEiYua2Fua2FsLndvcmtzcGFjZS52MS5HZXRTZXNzaW9uUmVxdWVzdBonLmthbmthbC53b3Jrc3BhY2UudjEuR2V0U2Vzc2lvblJlc3BvbnNlElQKB1NpZ25PdXQSIy5rYW5rYWwud29ya3NwYWNlLnYxLlNpZ25PdXRSZXF1ZXN0GiQua2Fua2FsLndvcmtzcGFjZS52MS5TaWduT3V0UmVzcG9uc2USWgoJTGlzdEl0ZW1zEiUua2Fua2FsLndvcmtzcGFjZS52MS5MaXN0SXRlbXNSZXF1ZXN0GiYua2Fua2FsLndvcmtzcGFjZS52MS5MaXN0SXRlbXNSZXNwb25zZRJdCgpDcmVhdGVJdGVtEiYua2Fua2FsLndvcmtzcGFjZS52MS5DcmVhdGVJdGVtUmVxdWVzdBonLmthbmthbC53b3Jrc3BhY2UudjEuQ3JlYXRlSXRlbVJlc3BvbnNlEl0KClVwZGF0ZUl0ZW0SJi5rYW5rYWwud29ya3NwYWNlLnYxLlVwZGF0ZUl0ZW1SZXF1ZXN0Gicua2Fua2FsLndvcmtzcGFjZS52MS5VcGRhdGVJdGVtUmVzcG9uc2USXQoKRGVsZXRlSXRlbRImLmthbmthbC53b3Jrc3BhY2UudjEuRGVsZXRlSXRlbVJlcXVlc3QaJy5rYW5rYWwud29ya3NwYWNlLnYxLkRlbGV0ZUl0ZW1SZXNwb25zZWIGcHJvdG8z");
+  fileDesc("CiNrYW5rYWwvd29ya3NwYWNlL3YxL3dvcmtzcGFjZS5wcm90bxITa2Fua2FsLndvcmtzcGFjZS52MSIkCgdTZXNzaW9uEgoKAmlkGAEgASgJEg0KBWVtYWlsGAIgASgJIl4KBEl0ZW0SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSEgoKY3JlYXRlZF9hdBgEIAEoCRISCgp1cGRhdGVkX2F0GAUgASgJIkwKDVNpZ25JblJlcXVlc3QSDQoFZW1haWwYASABKAkSEAoIcGFzc3dvcmQYAiABKAkSGgoSaXNzdWVfYmVhcmVyX3Rva2VuGAMgASgIIhMKEUdldFNlc3Npb25SZXF1ZXN0IhAKDlNpZ25PdXRSZXF1ZXN0IhEKD1NpZ25PdXRSZXNwb25zZSJWCg5TaWduSW5SZXNwb25zZRItCgdzZXNzaW9uGAEgASgLMhwua2Fua2FsLndvcmtzcGFjZS52MS5TZXNzaW9uEhUKDXNlc3Npb25fdG9rZW4YAiABKAkiQwoSR2V0U2Vzc2lvblJlc3BvbnNlEi0KB3Nlc3Npb24YASABKAsyHC5rYW5rYWwud29ya3NwYWNlLnYxLlNlc3Npb24iMwoQTGlzdEl0ZW1zUmVxdWVzdBINCgVsaW1pdBgBIAEoBRIQCghhZnRlcl9pZBgCIAEoCSJUChFMaXN0SXRlbXNSZXNwb25zZRIoCgVpdGVtcxgBIAMoCzIZLmthbmthbC53b3Jrc3BhY2UudjEuSXRlbRIVCg1uZXh0X2FmdGVyX2lkGAIgASgJIjcKEUNyZWF0ZUl0ZW1SZXF1ZXN0Eg0KBXRpdGxlGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJIkMKEVVwZGF0ZUl0ZW1SZXF1ZXN0EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJIj0KEkNyZWF0ZUl0ZW1SZXNwb25zZRInCgRpdGVtGAEgASgLMhkua2Fua2FsLndvcmtzcGFjZS52MS5JdGVtIj0KElVwZGF0ZUl0ZW1SZXNwb25zZRInCgRpdGVtGAEgASgLMhkua2Fua2FsLndvcmtzcGFjZS52MS5JdGVtIh8KEURlbGV0ZUl0ZW1SZXF1ZXN0EgoKAmlkGAEgASgJIhQKEkRlbGV0ZUl0ZW1SZXNwb25zZTKTBQoQV29ya3NwYWNlU2VydmljZRJRCgZTaWduSW4SIi5rYW5rYWwud29ya3NwYWNlLnYxLlNpZ25JblJlcXVlc3QaIy5rYW5rYWwud29ya3NwYWNlLnYxLlNpZ25JblJlc3BvbnNlEl0KCkdldFNlc3Npb24SJi5rYW5rYWwud29ya3NwYWNlLnYxLkdldFNlc3Npb25SZXF1ZXN0Gicua2Fua2FsLndvcmtzcGFjZS52MS5HZXRTZXNzaW9uUmVzcG9uc2USVAoHU2lnbk91dBIjLmthbmthbC53b3Jrc3BhY2UudjEuU2lnbk91dFJlcXVlc3QaJC5rYW5rYWwud29ya3NwYWNlLnYxLlNpZ25PdXRSZXNwb25zZRJaCglMaXN0SXRlbXMSJS5rYW5rYWwud29ya3NwYWNlLnYxLkxpc3RJdGVtc1JlcXVlc3QaJi5rYW5rYWwud29ya3NwYWNlLnYxLkxpc3RJdGVtc1Jlc3BvbnNlEl0KCkNyZWF0ZUl0ZW0SJi5rYW5rYWwud29ya3NwYWNlLnYxLkNyZWF0ZUl0ZW1SZXF1ZXN0Gicua2Fua2FsLndvcmtzcGFjZS52MS5DcmVhdGVJdGVtUmVzcG9uc2USXQoKVXBkYXRlSXRlbRImLmthbmthbC53b3Jrc3BhY2UudjEuVXBkYXRlSXRlbVJlcXVlc3QaJy5rYW5rYWwud29ya3NwYWNlLnYxLlVwZGF0ZUl0ZW1SZXNwb25zZRJdCgpEZWxldGVJdGVtEiYua2Fua2FsLndvcmtzcGFjZS52MS5EZWxldGVJdGVtUmVxdWVzdBonLmthbmthbC53b3Jrc3BhY2UudjEuRGVsZXRlSXRlbVJlc3BvbnNlYgZwcm90bzM");
 
 /**
  * @generated from message kankal.workspace.v1.Session
@@ -84,6 +84,11 @@ export type SignInRequest = Message<"kankal.workspace.v1.SignInRequest"> & {
    * @generated from field: string password = 2;
    */
   password: string;
+
+  /**
+   * @generated from field: bool issue_bearer_token = 3;
+   */
+  issueBearerToken: boolean;
 };
 
 /**
@@ -140,6 +145,11 @@ export type SignInResponse = Message<"kankal.workspace.v1.SignInResponse"> & {
    * @generated from field: kankal.workspace.v1.Session session = 1;
    */
   session?: Session | undefined;
+
+  /**
+   * @generated from field: string session_token = 2;
+   */
+  sessionToken: string;
 };
 
 /**
@@ -170,6 +180,15 @@ export const GetSessionResponseSchema: GenMessage<GetSessionResponse> = /*@__PUR
  * @generated from message kankal.workspace.v1.ListItemsRequest
  */
 export type ListItemsRequest = Message<"kankal.workspace.v1.ListItemsRequest"> & {
+  /**
+   * @generated from field: int32 limit = 1;
+   */
+  limit: number;
+
+  /**
+   * @generated from field: string after_id = 2;
+   */
+  afterId: string;
 };
 
 /**
@@ -187,6 +206,11 @@ export type ListItemsResponse = Message<"kankal.workspace.v1.ListItemsResponse">
    * @generated from field: repeated kankal.workspace.v1.Item items = 1;
    */
   items: Item[];
+
+  /**
+   * @generated from field: string next_after_id = 2;
+   */
+  nextAfterId: string;
 };
 
 /**
@@ -310,7 +334,7 @@ export const DeleteItemResponseSchema: GenMessage<DeleteItemResponse> = /*@__PUR
   messageDesc(file_kankal_workspace_v1_workspace, 15);
 
 /**
- * User-facing workspace operations. Authentication is carried by the session.
+ * User-facing workspace operations. Authentication is carried by a session cookie or opt-in bearer token.
  *
  * @generated from service kankal.workspace.v1.WorkspaceService
  */

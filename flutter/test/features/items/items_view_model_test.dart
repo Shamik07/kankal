@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_kankal/core/auth/auth_api.dart';
 import 'package:flutter_kankal/core/auth/mock_auth_api.dart';
+import 'package:flutter_kankal/core/auth/session.dart';
 import 'package:flutter_kankal/core/diagnostics/diagnostics.dart';
 import 'package:flutter_kankal/core/items/item.dart';
 import 'package:flutter_kankal/core/items/items_api.dart';
@@ -37,6 +39,59 @@ void main() {
     expect(model.items, [current]);
     expect(model.isBusy, isFalse);
   });
+
+  test(
+    'failed signOut keeps loaded items and records actionErrorMessage',
+    () async {
+      final api = _ControlledItemsApi();
+      final model = ItemsViewModel(
+        _FailingSignOutAuth(),
+        api,
+        const NoopDiagnostics(),
+      );
+      const item = Item(id: '1', title: 'Keep me visible', description: '');
+
+      final loadFuture = model.load();
+      api.requests[0].complete([item]);
+      await loadFuture;
+
+      final signedOut = await model.signOut();
+      expect(signedOut, isFalse);
+      expect(model.errorMessage, isNull);
+      expect(model.actionErrorMessage, isNotNull);
+      expect(model.items, [item]);
+    },
+  );
+}
+
+class _FailingSignOutAuth implements AuthApi {
+  @override
+  Session? get currentSession => const Session(userId: '1', email: 'a@b.test');
+
+  @override
+  bool get supportsEmailOtp => false;
+
+  @override
+  Future<Session?> restoreSession() async => currentSession;
+
+  @override
+  Future<Session> signInWithPassword({
+    required String email,
+    required String password,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> requestEmailOtp({required String email}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<Session> signInWithEmailOtp({
+    required String email,
+    required String code,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> signOut() async => throw StateError('network down');
 }
 
 class _ControlledItemsApi implements ItemsApi {

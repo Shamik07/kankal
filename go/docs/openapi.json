@@ -61,7 +61,7 @@
       "get": {
         "tags": ["Items"],
         "summary": "List items",
-        "description": "Returns all items in creation order. There is no pagination. Items survive process restart when PostgreSQL is configured.",
+        "description": "Returns all stored items in creation order (up to the 1,000-item store capacity). Items survive process restart when PostgreSQL is configured.",
         "operationId": "listItems",
         "security": [{ "bearerAuth": [] }],
         "responses": {
@@ -84,7 +84,7 @@
       "post": {
         "tags": ["Items"],
         "summary": "Create an item",
-        "description": "Creates an item. The request body is limited to 1 MiB. Title must not be blank and must be at most 200 Unicode characters. Description is optional and limited to 2,000 Unicode characters; an omitted description is stored as an empty string.",
+        "description": "Creates an item when the store holds fewer than 1,000 items. The request body is limited to 1 MiB. Title must not be blank and must be at most 200 Unicode characters. Description is optional and limited to 2,000 Unicode characters; an omitted description is stored as an empty string.",
         "operationId": "createItem",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "$ref": "#/components/requestBodies/ItemInput" },
@@ -106,6 +106,7 @@
           },
           "400": { "$ref": "#/components/responses/InvalidJSON" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "$ref": "#/components/responses/CapacityReached" },
           "413": { "$ref": "#/components/responses/PayloadTooLarge" },
           "500": { "$ref": "#/components/responses/InternalError" },
           "503": { "$ref": "#/components/responses/ServiceUnavailable" }
@@ -278,6 +279,15 @@
           "application/json": {
             "schema": { "$ref": "#/components/schemas/Error" },
             "example": { "error": { "code": "not_found", "message": "item not found" } }
+          }
+        }
+      },
+      "CapacityReached": {
+        "description": "The item store already holds the maximum 1,000 items.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "example": { "error": { "code": "capacity_reached", "message": "item store capacity of 1000 items reached" } }
           }
         }
       },

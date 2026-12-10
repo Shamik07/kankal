@@ -56,7 +56,7 @@ This is a replaceable demo style for a working application starter. The user cho
 
 ## Colors
 
-The interface uses a near-white page, white cards, charcoal primary actions, and a muted slate text scale. Destructive actions use red. Use the CSS role variables in `src/index.css` rather than copying color literals into new screens. The current demo has a light theme only.
+The interface uses a near-white page, white cards, charcoal primary actions, and a muted slate text scale in light mode, paired with a high-contrast `#111418` (`213 18% 8%`) dark slate canvas and calibrated `0 80% 68%` destructive accents in dark mode. Both schemes follow OS `color-scheme: light dark` automatically and support `[data-scheme="light" | "dark"]` preview overrides on `/ui`. Use the CSS role variables in `src/index.css` rather than copying color literals into new screens.
 
 ## Typography
 
@@ -76,7 +76,7 @@ Controls use small rounded corners; cards and dialog panels are slightly softer.
 
 ## Components
 
-Use the local shadcn/ui Button, Input, Textarea, Label, Card, Alert, Dialog, and Tabs components. Shared `LoadingState`, `EmptyState`, and `ErrorState` cover content transitions. Keep navigation and API behavior in application code. Dialogs trap focus, buttons expose disabled states, and errors use an alert role; sample states are visible on `/ui`.
+Use the local shadcn/ui Button, Input, Textarea, Label, Card, Alert, Dialog, and Tabs components. Shared `LoadingState` (container-query semantic card skeletons), `EmptyState`, and `ErrorState` cover content transitions. Keep navigation and API behavior in application code. Dialogs trap focus, buttons expose disabled states, and errors use an alert role; sample states and scheme overrides are visible on `/ui`.
 
 The keyboard skip link becomes visible on focus and moves focus to the page's main content. Unexpected render errors use a generic recovery screen with no raw error details.
 

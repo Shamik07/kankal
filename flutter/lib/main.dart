@@ -1,8 +1,11 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
 import 'app/app.dart';
 import 'core/diagnostics/diagnostics.dart';
+import 'core/workspace/workspace_client.dart';
+
+const _apiUrl = String.fromEnvironment('KANKAL_API_URL');
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,5 +23,18 @@ void main() {
     diagnostics.recordError(DiagnosticEvent.appError, error, stack);
     return false;
   };
-  runApp(const KankalApp());
+
+  final services =
+      _apiUrl.isEmpty
+          ? AppServices(diagnostics: diagnostics)
+          : () {
+            final workspace = WorkspaceClient(baseUrl: _apiUrl);
+            return AppServices(
+              authApi: workspace.authApi,
+              itemsApi: workspace.itemsApi,
+              diagnostics: diagnostics,
+            );
+          }();
+
+  runApp(KankalApp(services: services));
 }
