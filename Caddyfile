@@ -9,6 +9,10 @@
 		respond "ok" 200
 	}
 
+	handle /ready {
+		reverse_proxy {$API_UPSTREAM:127.0.0.1:50051}
+	}
+
 	handle /kankal.workspace.v1.WorkspaceService/* {
 		reverse_proxy {$API_UPSTREAM:127.0.0.1:50051}
 	}

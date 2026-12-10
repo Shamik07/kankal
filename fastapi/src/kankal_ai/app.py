@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import time
 import uuid
 import weakref
@@ -58,6 +59,9 @@ def _load_settings() -> Settings:
         )
         joined = ", ".join(fields)
         raise RuntimeError(f"Invalid service configuration ({joined})") from None
+
+
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 def create_app(
@@ -122,6 +126,10 @@ def create_app(
             content={"detail": "Internal service error"},
         )
 
+    # Register BodyLimitMiddleware before `outcomes` so `outcomes` wraps it and
+    # still records metrics and X-Request-ID/X-AI-Provider headers on 400/401/413.
+    app.add_middleware(BodyLimitMiddleware, max_bytes=resolved.max_body_bytes)
+
     @app.middleware("http")
     async def outcomes(
         request: Request,
@@ -130,12 +138,18 @@ def create_app(
         started = time.perf_counter()
         raw_req_id = request.headers.get("x-request-id", "").strip()
         request_id = (
-            raw_req_id
-            if 1 <= len(raw_req_id) <= 64 and raw_req_id.isascii()
-            else uuid.uuid4().hex
+            raw_req_id if _SAFE_REQUEST_ID_RE.match(raw_req_id) else uuid.uuid4().hex
         )
         request.state.request_id = request_id
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:  # noqa: BLE001
+            # Return sanitized 500 without letting raw exceptions propagate into
+            # Uvicorn's traceback logger.
+            response = JSONResponse(
+                status_code=500,
+                content={"detail": "Internal service error"},
+            )
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         route = request.scope.get("route")
         route_path = getattr(route, "path", "unmatched")
@@ -149,8 +163,6 @@ def create_app(
         response.headers["X-Request-ID"] = request_id
         response.headers["X-AI-Provider"] = ai_provider.name
         return response
-
-    app.add_middleware(BodyLimitMiddleware, max_bytes=resolved.max_body_bytes)
 
     @app.get("/docs", include_in_schema=False)
     async def scalar_docs() -> HTMLResponse:
@@ -201,7 +213,7 @@ def create_app(
             outcome = "completed"
             in_tokens = 0
             out_tokens = 0
-            span_error = False
+            terminal_emitted = False
             try:
                 with telemetry.tracer.start_as_current_span(
                     "genai.stream",
@@ -212,19 +224,20 @@ def create_app(
                     span.set_attribute("genai.provider", ai_provider.name)
                     try:
                         async with asyncio.timeout(60.0):
-                            completed_emitted = False
                             async for event in ai_provider.stream_text(
                                 prompt=payload.prompt,
                                 system_instruction=payload.system_instruction,
                                 max_output_tokens=payload.max_output_tokens,
                             ):
+                                if terminal_emitted:
+                                    break
                                 if event.event == "delta":
                                     body = json.dumps(
                                         {"text": event.text}, separators=(",", ":")
                                     )
                                     yield f"event: delta\ndata: {body}\n\n"
                                 elif event.event == "completed":
-                                    completed_emitted = True
+                                    terminal_emitted = True
                                     in_tokens = event.input_tokens
                                     out_tokens = event.output_tokens
                                     body = json.dumps(
@@ -236,23 +249,25 @@ def create_app(
                                         separators=(",", ":"),
                                     )
                                     yield f"event: completed\ndata: {body}\n\n"
-                            if not completed_emitted:
+                            if not terminal_emitted:
                                 raise RuntimeError("Incomplete upstream stream")
-                    except GeneratorExit:
+                    except (GeneratorExit, asyncio.CancelledError):
                         outcome = "cancelled"
                         raise
                     except BaseException:
-                        span_error = True
                         span.set_status(Status(StatusCode.ERROR))
                         raise
             except TimeoutError:
                 outcome = "timeout"
-                yield 'event: error\ndata: {"code":"timeout"}\n\n'
+                if not terminal_emitted:
+                    terminal_emitted = True
+                    yield 'event: error\ndata: {"code":"timeout"}\n\n'
             except Exception:  # noqa: BLE001
                 outcome = "error"
-                yield 'event: error\ndata: {"code":"upstream_error"}\n\n'
+                if not terminal_emitted:
+                    terminal_emitted = True
+                    yield 'event: error\ndata: {"code":"upstream_error"}\n\n'
             finally:
-                _ = span_error
                 release_once()
                 telemetry.inference.add(
                     1,
@@ -324,6 +339,10 @@ def create_app(
                                 text=payload.text,
                                 focus=payload.focus,
                             )
+                    except asyncio.CancelledError:
+                        outcome = "cancelled"
+                        span.set_status(Status(StatusCode.ERROR))
+                        raise
                     except BaseException:
                         span.set_status(Status(StatusCode.ERROR))
                         raise
@@ -332,7 +351,7 @@ def create_app(
                 raise HTTPException(
                     status_code=504, detail="Upstream model timed out"
                 ) from exc
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 outcome = "error"
                 raise HTTPException(
                     status_code=502, detail="Upstream model unavailable"

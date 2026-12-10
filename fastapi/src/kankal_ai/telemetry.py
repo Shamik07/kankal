@@ -30,24 +30,40 @@ class _SafeFixedLog(logging.Filter):
         return True
 
 
+def _ensure_handler_filter(
+    target_logger: logging.Logger, event: str, signal: str
+) -> None:
+    if not target_logger.handlers:
+        stream_handler = logging.StreamHandler(sys.stdout)
+        stream_handler.setFormatter(logging.Formatter("%(message)s"))
+        target_logger.addHandler(stream_handler)
+    for existing_handler in target_logger.handlers:
+        if not any(isinstance(f, _SafeFixedLog) for f in existing_handler.filters):
+            existing_handler.addFilter(_SafeFixedLog(event, signal))
+
+
 def _scrub_sensitive_loggers() -> None:
     for signal in ("trace", "metric"):
         name = f"opentelemetry.exporter.otlp.proto.http.{signal}_exporter"
         exporter_logger = logging.getLogger(name)
-        if not any(isinstance(f, _SafeFixedLog) for f in exporter_logger.filters):
-            exporter_logger.addFilter(_SafeFixedLog("telemetry_export_issue", signal))
-        if not exporter_logger.handlers:
-            handler = logging.StreamHandler(sys.__stdout__)
-            handler.setFormatter(logging.Formatter("%(message)s"))
-            exporter_logger.addHandler(handler)
+        _ensure_handler_filter(exporter_logger, "telemetry_export_issue", signal)
         exporter_logger.propagate = False
 
-    # Prevent httpx / google-genai internal loggers from echoing URLs, keys, or prompts.
-    for noisy in ("httpx", "httpcore", "google_genai"):
+    # Prevent httpx / google-genai / uvicorn / starlette child loggers from echoing
+    # URLs, keys, prompts, or raw exception tracebacks. Handler-level filters
+    # execute on propagated records from descendant loggers; logger filters do not.
+    for noisy in ("httpx", "httpcore", "google_genai", "uvicorn.error", "starlette"):
         lib_logger = logging.getLogger(noisy)
-        lib_logger.setLevel(logging.WARNING)
-        if not any(isinstance(f, _SafeFixedLog) for f in lib_logger.filters):
-            lib_logger.addFilter(_SafeFixedLog("upstream_client_warning", noisy))
+        if noisy in ("httpx", "httpcore", "google_genai"):
+            lib_logger.setLevel(logging.WARNING)
+        _ensure_handler_filter(lib_logger, "upstream_client_warning", noisy)
+        lib_logger.propagate = False
+
+    # Also protect any existing root handlers against accidental propagation.
+    root_logger = logging.getLogger()
+    for handler in root_logger.handlers:
+        if not any(isinstance(f, _SafeFixedLog) for f in handler.filters):
+            handler.addFilter(_SafeFixedLog("runtime_log", "root"))
 
 
 class Telemetry:

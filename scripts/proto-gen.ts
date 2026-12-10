@@ -60,7 +60,9 @@ export function generateWebProtos(repoRoot: string, checkOnly = false): void {
   if (!existsSync(protoRoot) || !existsSync(webRoot)) return
 
   const protos = findWorkspaceProtos(protoRoot)
-  if (protos.length === 0) return
+  if (protos.length === 0) {
+    throw new Error('Expected workspace.proto under rust/proto/ when both rust/ and web/ exist')
+  }
 
   const protoc = findProtoc()
   const plugin = path.join(webRoot, 'node_modules', '.bin', 'protoc-gen-es')
@@ -94,8 +96,10 @@ export function generateWebProtos(repoRoot: string, checkOnly = false): void {
 
     if (checkOnly) {
       const actualRoot = path.join(webRoot, 'src', 'api', 'gen')
+      const expectedSet = new Set<string>()
       for (const relProto of relProtos) {
         const pbRel = relProto.replace(/\.proto$/, '_pb.ts')
+        expectedSet.add(pbRel.split(path.sep).join('/'))
         const expectedFile = path.join(targetOut, pbRel)
         const actualFile = path.join(actualRoot, pbRel)
         if (!existsSync(actualFile)) {
@@ -105,6 +109,26 @@ export function generateWebProtos(repoRoot: string, checkOnly = false): void {
           throw new Error(
             `Contract drift detected in web/src/api/gen/${pbRel}; run 'make proto' after .proto edits`,
           )
+        }
+      }
+      if (existsSync(actualRoot)) {
+        const findActual = (dir: string): string[] => {
+          const found: string[] = []
+          for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name)
+            if (entry.isDirectory()) found.push(...findActual(full))
+            else if (entry.name.endsWith('.ts')) {
+              found.push(path.relative(actualRoot, full).split(path.sep).join('/'))
+            }
+          }
+          return found
+        }
+        for (const actualRel of findActual(actualRoot)) {
+          if (!expectedSet.has(actualRel)) {
+            throw new Error(
+              `Orphan generated file web/src/api/gen/${actualRel}; run 'make proto' to clean`,
+            )
+          }
         }
       }
     }

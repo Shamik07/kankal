@@ -49,7 +49,7 @@ func (s *PostgresStore) Create(ctx context.Context, input itemInput) (Item, erro
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(7546525)"); err != nil {
 		return Item{}, err
 	}
-	item := Item{ID: newID(), Title: input.Title, Description: input.Description}
+	item := Item{ID: newID(), Title: string(input.Title), Description: string(input.Description)}
 	tag, err := tx.Exec(
 		ctx,
 		"INSERT INTO items (id, title, description) SELECT $1, $2, $3 WHERE (SELECT count(*) FROM items) < $4",
@@ -104,7 +104,7 @@ func (s *PostgresStore) Replace(ctx context.Context, id string, input itemInput)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var item Item
-	err := s.pool.QueryRow(ctx, "UPDATE items SET title = $2, description = $3 WHERE id = $1 RETURNING id, title, description", id, input.Title, input.Description).Scan(&item.ID, &item.Title, &item.Description)
+	err := s.pool.QueryRow(ctx, "UPDATE items SET title = $2, description = $3 WHERE id = $1 RETURNING id, title, description", id, string(input.Title), string(input.Description)).Scan(&item.ID, &item.Title, &item.Description)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Item{}, false, nil
 	}

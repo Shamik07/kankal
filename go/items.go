@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 )
 
@@ -26,9 +29,23 @@ type Item struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 }
+type strictString string
+
+func (s *strictString) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return errors.New("null is not a valid string")
+	}
+	var out string
+	if err := json.Unmarshal(data, &out); err != nil {
+		return err
+	}
+	*s = strictString(out)
+	return nil
+}
+
 type itemInput struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
+	Title       strictString `json:"title"`
+	Description strictString `json:"description"`
 }
 
 type MemoryStore struct {
@@ -40,7 +57,7 @@ type MemoryStore struct {
 func NewMemoryStore() *MemoryStore                { return &MemoryStore{items: make(map[string]Item)} }
 func (s *MemoryStore) Ping(context.Context) error { return nil }
 func (s *MemoryStore) Create(_ context.Context, input itemInput) (Item, error) {
-	item := Item{ID: newID(), Title: input.Title, Description: input.Description}
+	item := Item{ID: newID(), Title: string(input.Title), Description: string(input.Description)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.items) >= maxStoredItems {
@@ -53,7 +70,7 @@ func (s *MemoryStore) Create(_ context.Context, input itemInput) (Item, error) {
 func (s *MemoryStore) List(context.Context) ([]Item, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	result := make([]Item, 0, len(s.order))
+	result := make([]Item, 0, len(s.items))
 	for _, id := range s.order {
 		if item, ok := s.items[id]; ok {
 			result = append(result, item)
@@ -73,7 +90,7 @@ func (s *MemoryStore) Replace(_ context.Context, id string, input itemInput) (It
 	if _, ok := s.items[id]; !ok {
 		return Item{}, false, nil
 	}
-	item := Item{ID: id, Title: input.Title, Description: input.Description}
+	item := Item{ID: id, Title: string(input.Title), Description: string(input.Description)}
 	s.items[id] = item
 	return item, true, nil
 }
@@ -84,6 +101,9 @@ func (s *MemoryStore) Delete(_ context.Context, id string) (bool, error) {
 		return false, nil
 	}
 	delete(s.items, id)
+	if idx := slices.Index(s.order, id); idx >= 0 {
+		s.order = slices.Delete(s.order, idx, idx+1)
+	}
 	return true, nil
 }
 func newID() string {

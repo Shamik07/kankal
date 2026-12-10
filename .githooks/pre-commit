@@ -6,7 +6,7 @@ export PATH="$HOME/.bun/bin:$HOME/fvm/default/bin:$HOME/.cargo/bin:$HOME/.local/
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
-STAGED="$(git diff --cached --name-only --diff-filter=ACM)"
+STAGED="$(git diff --cached --name-only --diff-filter=ACMRD)"
 if [ -z "$STAGED" ]; then
   exit 0
 fi
@@ -20,6 +20,13 @@ trap cleanup EXIT
 git checkout-index --all --prefix="$TMP_STAGE/"
 
 bun "$TMP_STAGE/scripts/check-guardrails.ts"
+
+if printf '%s\n' "$STAGED" | grep -qE '^(rust/proto/|web/src/api/gen/)'; then
+  if [ -d "$TMP_STAGE/rust/proto" ] && [ -d "$TMP_STAGE/web" ] && [ -x "$REPO_ROOT/web/node_modules/.bin/protoc-gen-es" ]; then
+    ln -s "$REPO_ROOT/web/node_modules" "$TMP_STAGE/web/node_modules"
+    bun "$TMP_STAGE/scripts/proto-gen.ts" --check
+  fi
+fi
 
 if printf '%s\n' "$STAGED" | grep -q '^web/'; then
   if [ -x "$REPO_ROOT/web/node_modules/.bin/oxlint" ]; then
@@ -43,7 +50,7 @@ if printf '%s\n' "$STAGED" | grep -q '^rust/.*\.rs$'; then
   done
 fi
 
-if printf '%s\n' "$STAGED" | grep -q '^fastapi/.*\.py$' && [ -d "$TMP_STAGE/fastapi" ]; then
-  uv run --project "$REPO_ROOT/fastapi" --locked ruff format --check "$TMP_STAGE/fastapi/src" "$TMP_STAGE/fastapi/tests"
-  uv run --project "$REPO_ROOT/fastapi" --locked ruff check "$TMP_STAGE/fastapi/src" "$TMP_STAGE/fastapi/tests"
+if printf '%s\n' "$STAGED" | grep -q '^fastapi/' && [ -d "$TMP_STAGE/fastapi" ]; then
+  (cd "$TMP_STAGE/fastapi" && uv run --project "$REPO_ROOT/fastapi" --locked ruff format --config "$TMP_STAGE/fastapi/pyproject.toml" --check src tests)
+  (cd "$TMP_STAGE/fastapi" && uv run --project "$REPO_ROOT/fastapi" --locked ruff check --config "$TMP_STAGE/fastapi/pyproject.toml" src tests)
 fi

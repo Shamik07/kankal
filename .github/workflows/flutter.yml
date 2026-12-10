@@ -14,9 +14,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: flutter-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: macos-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: flutter
@@ -33,8 +38,8 @@ jobs:
 
       - name: Resolve dependencies
         run: |
-          flutter pub get
-          (cd packages/kankal_ui/example && flutter pub get)
+          flutter pub get --enforce-lockfile
+          (cd packages/kankal_ui/example && flutter pub get --enforce-lockfile)
 
       - name: Check formatting
         run: >-

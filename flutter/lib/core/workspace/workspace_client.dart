@@ -32,18 +32,26 @@ final class WorkspaceClient {
     this.servicePackage = 'kankal.workspace.v1',
     http.Client? httpClient,
     TokenStore? tokenStore,
+    void Function()? onSessionExpired,
   }) : _baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
        _ownsHttp = httpClient == null,
        _http = httpClient ?? http.Client(),
-       _tokens = tokenStore ?? MemoryTokenStore();
+       _tokens = tokenStore ?? MemoryTokenStore(),
+       _onSessionExpired = onSessionExpired;
 
   final String _baseUrl;
   final String servicePackage;
   final bool _ownsHttp;
   final http.Client _http;
   final TokenStore _tokens;
+  void Function()? _onSessionExpired;
   Session? _session;
   String? _bearerToken;
+  int _sessionGeneration = 0;
+
+  set onSessionExpired(void Function()? callback) {
+    _onSessionExpired = callback;
+  }
 
   late final AuthApi authApi = _WorkspaceAuthApi(this);
   late final ItemsApi itemsApi = _WorkspaceItemsApi(this);
@@ -60,6 +68,7 @@ final class WorkspaceClient {
     bool requireAuth = true,
   }) async {
     final headers = <String, String>{'content-type': 'application/json'};
+    final generationAtStart = _sessionGeneration;
     final token = _bearerToken ?? await _tokens.readToken();
     if (requireAuth && token != null && token.isNotEmpty) {
       headers['authorization'] = 'Bearer $token';
@@ -69,9 +78,17 @@ final class WorkspaceClient {
         .post(uri, headers: headers, body: jsonEncode(body))
         .timeout(const Duration(seconds: 8));
     if (response.statusCode == 401) {
-      _session = null;
-      _bearerToken = null;
-      await _tokens.writeToken(null);
+      // Only clear credentials and notify if this 401 belongs to the active session.
+      if (requireAuth && generationAtStart == _sessionGeneration) {
+        final hadSession = _session != null || _bearerToken != null;
+        _sessionGeneration += 1;
+        _session = null;
+        _bearerToken = null;
+        await _tokens.writeToken(null);
+        if (hadSession) {
+          _onSessionExpired?.call();
+        }
+      }
       throw const AuthFailure(AuthFailureReason.invalidCredentials);
     }
     if (response.statusCode == 404) {
@@ -135,6 +152,7 @@ final class _WorkspaceAuthApi implements AuthApi {
     if (raw == null || token.isEmpty) {
       throw StateError('incomplete_sign_in_response');
     }
+    _client._sessionGeneration += 1;
     _client._bearerToken = token;
     await _client._tokens.writeToken(token);
     return _client._session = Session(
@@ -161,6 +179,7 @@ final class _WorkspaceAuthApi implements AuthApi {
     try {
       await _client._call('SignOut', const {});
     } finally {
+      _client._sessionGeneration += 1;
       _client._session = null;
       _client._bearerToken = null;
       await _client._tokens.writeToken(null);
@@ -183,6 +202,7 @@ final class _WorkspaceItemsApi implements ItemsApi {
   Future<List<Item>> getAll() async {
     final collected = <Item>[];
     var afterId = '';
+    var hasMore = false;
     for (var page = 0; page < 10; page++) {
       final res = await _client._call('ListItems', {
         'limit': 100,
@@ -196,9 +216,14 @@ final class _WorkspaceItemsApi implements ItemsApi {
       collected.addAll(batch);
       final nextCursor = (res['nextAfterId'] as String? ?? '').trim();
       if (nextCursor.isEmpty || batch.isEmpty || nextCursor == afterId) {
+        hasMore = false;
         break;
       }
       afterId = nextCursor;
+      hasMore = true;
+    }
+    if (hasMore) {
+      throw StateError('workspace_item_list_truncated');
     }
     return collected;
   }

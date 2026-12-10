@@ -337,7 +337,7 @@ impl Workspace {
         .ok_or_else(|| Status::unauthenticated("sign in required"))
     }
 
-    fn precharge_attempt(&self, email: &str, client_ip: &str) -> Result<(), Status> {
+    fn precharge_attempt(&self, email: &str, client_ip: &str) -> Result<Instant, Status> {
         let mut attempts = self
             .attempts
             .lock()
@@ -380,16 +380,18 @@ impl Workspace {
             .entry(email.to_owned())
             .or_default()
             .push(now);
-        Ok(())
+        Ok(now)
     }
 
-    fn refund_attempt(&self, email: &str, client_ip: &str) {
+    fn refund_attempt(&self, email: &str, client_ip: &str, attempt_at: Instant) {
         let Ok(mut attempts) = self.attempts.lock() else {
             return;
         };
         attempts.by_email.remove(email);
         if let Some(ip_times) = attempts.by_ip.get_mut(client_ip) {
-            ip_times.pop();
+            if let Some(pos) = ip_times.iter().rposition(|t| *t == attempt_at) {
+                ip_times.remove(pos);
+            }
             if ip_times.is_empty() {
                 attempts.by_ip.remove(client_ip);
             }
@@ -462,7 +464,7 @@ impl WorkspaceService for Workspace {
                 tracing::warn!(outcome = "workspace_sign_in_failed");
                 return Err(Status::unauthenticated("invalid credentials"));
             }
-            self.precharge_attempt(&email, &client_ip).inspect_err(|_| {
+            let attempt_at = self.precharge_attempt(&email, &client_ip).inspect_err(|_| {
                 tracing::warn!(outcome = "workspace_sign_in_limited");
             })?;
             let found = sqlx::query_as::<_, (i64, String)>(
@@ -499,7 +501,6 @@ impl WorkspaceService for Workspace {
                 tracing::warn!(outcome = "workspace_sign_in_failed");
                 Status::unauthenticated("invalid credentials")
             })?;
-            self.refund_attempt(&email, &client_ip);
 
             let mut token = [0_u8; 32];
             OsRng.fill_bytes(&mut token);
@@ -515,6 +516,7 @@ impl WorkspaceService for Workspace {
             .await
             .map_err(db_error)?;
             self.session_created.store(true, Ordering::Release);
+            self.refund_attempt(&email, &client_ip, attempt_at);
 
             let session = Some(Session {
                 id: id.to_string(),

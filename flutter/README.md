@@ -83,14 +83,9 @@ update the integration test and check the relevant native screens. Finish with
 the analyzer and formatter commands below. This keeps agent work reviewable
 without adding generated scaffolding for features that do not need it.
 
-## Replacing the mock APIs
+## Replacing or connecting the backend API
 
-The app currently has no backend or HTTP contract. See
-[the mock API contract](docs/mock-api-contract.md) for the current Dart
-behavior to preserve. When a server contract is agreed, implement `AuthApi`
-and `ItemsApi` adapters for it and provide them through `AppServices` in
-`lib/app/app.dart`. Supplying a non-mock auth adapter removes the demo
-credential hints and prefills. Keep screen logic in the ViewModels.
+By default, the app uses `MockAuthApi` and `MockItemsApi` (see [the mock API contract](docs/mock-api-contract.md)). Pass `--dart-define=KANKAL_API_URL=http://127.0.0.1:50051` to switch `main.dart` to the live `WorkspaceClient` (`lib/core/workspace/workspace_client.dart`), which speaks unary Connect JSON (`application/json`) to the Rust `WorkspaceService`. Supplying a non-mock auth adapter removes demo credential hints and prefills. Keep screen logic in the ViewModels.
 
 ## Diagnostics and limitations
 

@@ -41,17 +41,27 @@ export function ItemsPage() {
   const [formError, setFormError] = useState('')
   const [deleting, setDeleting] = useState<Item | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
+  const latestLoadIdRef = useRef(0)
 
   const loadItems = useCallback(async () => {
+    const loadId = latestLoadIdRef.current + 1
+    latestLoadIdRef.current = loadId
     setLoading(true)
     setLoadError('')
     try {
-      setItems(await itemsApi.list())
+      const nextItems = await itemsApi.list()
+      if (latestLoadIdRef.current === loadId) {
+        setItems(nextItems)
+      }
     } catch (error) {
-      setLoadError(failureMessage(error))
-      if (!(error instanceof ApiError)) recordError('items.load')
+      if (latestLoadIdRef.current === loadId) {
+        setLoadError(failureMessage(error))
+        if (!(error instanceof ApiError)) recordError('items.load')
+      }
     } finally {
-      setLoading(false)
+      if (latestLoadIdRef.current === loadId) {
+        setLoading(false)
+      }
     }
   }, [itemsApi, failureMessage])
 
@@ -67,11 +77,13 @@ export function ItemsPage() {
   }
 
   function closeEditor(open: boolean) {
+    if (!open && saving) return
     setEditorOpen(open)
   }
 
   async function saveItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (saving) return
     setFormError('')
     const form = new FormData(event.currentTarget)
     const data: ItemInput = {

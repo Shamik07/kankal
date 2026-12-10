@@ -38,6 +38,7 @@ Errors use `{"error":{"code":"...","message":"..."}}`. Messages are fixed and do
 | `400` | `invalid_item` | `title is required and must be 1 to 200 characters; description must be at most 2000 characters` | Missing/blank/too-long title or too-long description |
 | `401` | `unauthorized` | `valid bearer token required` | Missing or invalid bearer token |
 | `404` | `not_found` | `item not found` | Requested item does not exist |
+| `409` | `capacity_reached` | `item store capacity reached` | Store already holds the maximum 1,000 items |
 | `413` | `payload_too_large` | `request body exceeds 1 MiB` | Body exceeds the limit |
 | `500` | `internal_error` | `an unexpected error occurred` | An unexpected internal failure |
 | `503` | `service_unavailable` | `database unavailable` | Configured PostgreSQL becomes unavailable |

@@ -32,7 +32,10 @@ target-version = "py312"
 line-length = 88
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "S", "T20", "BLE", "ASYNC"]
+select = ["E", "F", "I", "UP", "B", "S", "T20", "BLE", "ASYNC", "RUF100", "TID"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"google.generativeai".msg = "Use google.genai instead of deprecated google.generativeai."
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]

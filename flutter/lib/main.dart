@@ -28,11 +28,16 @@ void main() {
       _apiUrl.isEmpty
           ? AppServices(diagnostics: diagnostics)
           : () {
-            final workspace = WorkspaceClient(baseUrl: _apiUrl);
+            final expiredNotifier = ValueNotifier<int>(0);
+            final workspace = WorkspaceClient(
+              baseUrl: _apiUrl,
+              onSessionExpired: () => expiredNotifier.value += 1,
+            );
             return AppServices(
               authApi: workspace.authApi,
               itemsApi: workspace.itemsApi,
               diagnostics: diagnostics,
+              sessionExpiredListenable: expiredNotifier,
             );
           }();
 

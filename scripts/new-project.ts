@@ -152,11 +152,10 @@ export function scaffoldProject(templateRoot: string, args: Args): void {
   const appleBundle = `${args.org}.flutter${pascal}`
   const selected = new Set<string>(args.stacks)
 
-  const ls = spawnSync(
-    'git',
-    ['ls-files', '--cached', '--others', '--exclude-standard'],
-    { cwd: templateRoot, encoding: 'utf8' },
-  )
+  const ls = spawnSync('git', ['ls-files', '--cached'], {
+    cwd: templateRoot,
+    encoding: 'utf8',
+  })
   if (ls.status !== 0) {
     throw new Error('Template root must be a Git repository')
   }
@@ -204,7 +203,21 @@ export function scaffoldProject(templateRoot: string, args: Args): void {
   )
 
   function mapRelPath(relPath: string): string | null {
-    if (relPath.startsWith('docs/archive/')) return null
+    if (
+      relPath.startsWith('docs/archive/') ||
+      relPath.startsWith('marketing/screenshots/') ||
+      relPath === 'scripts/new-project.ts'
+    ) {
+      return null
+    }
+    if ((!selected.has('web') || !selected.has('rust')) &&
+      (relPath === 'compose.yaml' || relPath === 'Caddyfile' || relPath === 'scripts/dev.ts')
+    ) {
+      return null
+    }
+    if (!selected.has('rust') && !selected.has('go') && relPath === 'scripts/run-db-tests.ts') {
+      return null
+    }
     for (const s of VALID_STACKS) {
       if (relPath.startsWith(`${s}/`) && !selected.has(s)) return null
       if (relPath === `.github/workflows/${s}.yml` && !selected.has(s)) return null
@@ -283,7 +296,7 @@ export function scaffoldProject(templateRoot: string, args: Args): void {
     if (existsSync(webYml)) {
       writeFileSync(
         webYml,
-        `name: Web\n\non:\n  push:\n    paths:\n      - 'web/**'\n      - '.github/workflows/web.yml'\n  pull_request:\n    paths:\n      - 'web/**'\n      - '.github/workflows/web.yml'\n  workflow_dispatch:\n\npermissions:\n  contents: read\n\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        working-directory: web\n    steps:\n      - uses: actions/checkout@v7\n      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: latest\n      - run: bun install --frozen-lockfile\n      - run: bun run lint\n      - run: bun run test\n      - run: bun run typecheck\n      - run: bun run build\n      - run: bun run build:storybook\n`,
+        `name: Web\n\non:\n  push:\n    paths:\n      - 'web/**'\n      - '.github/workflows/web.yml'\n  pull_request:\n    paths:\n      - 'web/**'\n      - '.github/workflows/web.yml'\n  workflow_dispatch:\n\npermissions:\n  contents: read\n\nconcurrency:\n  group: web-\${{ github.workflow }}-\${{ github.ref }}\n  cancel-in-progress: true\n\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    defaults:\n      run:\n        working-directory: web\n    steps:\n      - uses: actions/checkout@v7\n      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: '1.3.12'\n      - run: bun install --frozen-lockfile\n      - run: bun run lint\n      - run: bun run test\n      - run: bun run typecheck\n      - run: bun run build\n      - run: bun run build:storybook\n`,
       )
     }
   }

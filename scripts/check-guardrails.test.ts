@@ -98,4 +98,40 @@ describe('check-guardrails', () => {
     expect(isSafeLoopbackDb('postgres://127.0.0.1:5432/db?hostaddr=203.0.113.10')).toBe(false)
     expect(isSafeLoopbackDb('postgres://127.0.0.1,prod.db.example.com:5432/db')).toBe(false)
   })
+
+  test('blocks string-comment bypasses, feature transport imports, package logs, and deprecated Gemini SDK', () => {
+    const dir = makeFixture(false)
+    mkdirSync(path.join(dir, 'web/src/features/auth'), { recursive: true })
+    writeFileSync(
+      path.join(dir, 'web/src/features/auth/leak.tsx'),
+      `import { createWorkspaceApis } from '@/api/workspaceApis'\nconst s = '//'; console.log(s)\n`,
+    )
+    mkdirSync(path.join(dir, 'flutter/packages/kankal_ui/lib'), { recursive: true })
+    writeFileSync(
+      path.join(dir, 'flutter/packages/kankal_ui/lib/noisy.dart'),
+      `void f() { final s = '//'; print(s); }\n`,
+    )
+    mkdirSync(path.join(dir, 'flutter/lib/features/items'), { recursive: true })
+    writeFileSync(
+      path.join(dir, 'flutter/lib/features/items/direct.dart'),
+      `import 'package:http/http.dart' as http;\n`,
+    )
+    mkdirSync(path.join(dir, 'fastapi/src/kankal_ai'), { recursive: true })
+    writeFileSync(
+      path.join(dir, 'fastapi/src/kankal_ai/bad.py'),
+      `import google.generativeai as genai\nx = '#'; print(x)\n`,
+    )
+    writeFileSync(
+      path.join(dir, 'kankal.json'),
+      JSON.stringify({ name: 'Test', slug: 'test', org: 'com.example', pitchMode: 'yes' }),
+    )
+    const errors = runGuardrailChecks(dir)
+    expect(errors.some((e) => e.includes('"pitchMode" must be a boolean'))).toBe(true)
+    expect(errors.some((e) => e.includes("cannot import transport/codegen '@/api/workspaceApis'"))).toBe(true)
+    expect(errors.some((e) => e.includes('raw console.* is banned'))).toBe(true)
+    expect(errors.some((e) => e.includes('raw print/developer log banned in UI package'))).toBe(true)
+    expect(errors.some((e) => e.includes("cannot import transport/locator 'package:http/http.dart'"))).toBe(true)
+    expect(errors.some((e) => e.includes('deprecated google.generativeai import is banned'))).toBe(true)
+    expect(errors.some((e) => e.includes('print() banned in FastAPI service'))).toBe(true)
+  })
 })

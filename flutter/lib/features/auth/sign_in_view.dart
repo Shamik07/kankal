@@ -62,6 +62,7 @@ class _SignInContentState extends State<_SignInContent> {
   }
 
   Future<void> _submit() async {
+    if (widget.model.isBusy) return;
     if (!_formKey.currentState!.validate()) return;
     final model = widget.model;
     final wasCodeSubmission =

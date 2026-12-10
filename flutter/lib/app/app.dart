@@ -21,6 +21,7 @@ class AppServices {
     ItemsApi? itemsApi,
     Diagnostics? diagnostics,
     DemoAccount? demoAccount,
+    this.sessionExpiredListenable,
   }) : authApi = authApi ?? MockAuthApi(),
        itemsApi = itemsApi ?? MockItemsApi(),
        demoAccount =
@@ -33,6 +34,7 @@ class AppServices {
   final ItemsApi itemsApi;
   final DemoAccount? demoAccount;
   final Diagnostics diagnostics;
+  final Listenable? sessionExpiredListenable;
 }
 
 class KankalApp extends StatefulWidget {
@@ -45,12 +47,14 @@ class KankalApp extends StatefulWidget {
 }
 
 class _KankalAppState extends State<KankalApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late AppServices services = widget.services ?? AppServices();
   bool _hydrating = true;
 
   @override
   void initState() {
     super.initState();
+    services.sessionExpiredListenable?.addListener(_handleSessionExpired);
     _hydrate();
   }
 
@@ -58,9 +62,25 @@ class _KankalAppState extends State<KankalApp> {
   void didUpdateWidget(covariant KankalApp oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.services != oldWidget.services) {
+      services.sessionExpiredListenable?.removeListener(_handleSessionExpired);
       services = widget.services ?? AppServices();
+      services.sessionExpiredListenable?.addListener(_handleSessionExpired);
       _hydrate();
     }
+  }
+
+  @override
+  void dispose() {
+    services.sessionExpiredListenable?.removeListener(_handleSessionExpired);
+    super.dispose();
+  }
+
+  void _handleSessionExpired() {
+    if (!mounted) return;
+    _navigatorKey.currentState?.pushNamedAndRemoveUntil(
+      AppRoutes.signIn,
+      (_) => false,
+    );
   }
 
   void _hydrate() {
@@ -113,6 +133,7 @@ class _KankalAppState extends State<KankalApp> {
 
     return MaterialApp(
       key: const ValueKey('ready-app'),
+      navigatorKey: _navigatorKey,
       title: 'Kankal',
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

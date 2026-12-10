@@ -58,7 +58,14 @@ func main() {
 		defer postgresStore.Close()
 		store = postgresStore
 	}
-	server := &http.Server{Addr: config.Address, Handler: NewRouter(config.Token, store), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{
+		Addr:              config.Address,
+		Handler:           NewRouter(config.Token, store),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	serverErrors := make(chan error, 1)
 	go func() {
 		slog.Info("server_starting")

@@ -26,13 +26,19 @@ async fn workspace_access_is_scoped_to_signed_in_users() {
     let pool = sqlx::PgPool::connect(&database_url)
         .await
         .expect("connect test database");
+    let db_name: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&pool)
+        .await
+        .expect("read current_database");
+    let is_ci = std::env::var("CI").as_deref() == Ok("true");
+    assert!(
+        db_name.starts_with("kankal_test_") || is_ci,
+        "Refusing to run workspace_journey against non-disposable database '{db_name}'. Use `make check-integration` or a kankal_test_* database."
+    );
     sqlx::migrate!()
         .run(&pool)
         .await
         .expect("migrate test database");
-    let _ = sqlx::query("TRUNCATE workspace_users CASCADE")
-        .execute(&pool)
-        .await;
     create_account(&pool, "one@example.test", "test-password-one")
         .await
         .expect("create first account");

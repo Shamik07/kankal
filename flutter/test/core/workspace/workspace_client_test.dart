@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter_kankal/core/auth/auth_failure.dart';
 import 'package:flutter_kankal/core/workspace/workspace_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -98,6 +100,77 @@ void main() {
 
       await client.authApi.signOut();
       expect(client.authApi.currentSession, isNull);
+    },
+  );
+
+  test(
+    'WorkspaceClient notifies expiry on 401 and ignores stale 401 from prior session',
+    () async {
+      final stale401Gate = Completer<void>();
+      var expiredCount = 0;
+      var signInCount = 0;
+
+      final mockHttp = MockClient((request) async {
+        final path = request.url.path;
+        if (path.endsWith('/SignIn')) {
+          signInCount += 1;
+          return http.Response(
+            jsonEncode({
+              'session': {'id': '$signInCount', 'email': 'one@example.test'},
+              'sessionToken': 'token-$signInCount',
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/ListItems')) {
+          if (request.headers['authorization'] == 'Bearer token-1') {
+            await stale401Gate.future;
+            return http.Response('{"code":"unauthenticated"}', 401);
+          }
+          return http.Response(
+            jsonEncode({'items': <Object>[], 'nextAfterId': ''}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/DeleteItem')) {
+          return http.Response('{"code":"unauthenticated"}', 401);
+        }
+        return http.Response('{}', 200);
+      });
+
+      final client = WorkspaceClient(
+        baseUrl: 'http://127.0.0.1:50051',
+        httpClient: mockHttp,
+        onSessionExpired: () => expiredCount += 1,
+      );
+
+      await client.authApi.signInWithPassword(
+        email: 'one@example.test',
+        password: 'pw',
+      );
+      // Start an in-flight call under session 1.
+      final staleFuture = client.itemsApi.getAll();
+      // Sign in again (session 2) before session 1's 401 returns.
+      await client.authApi.signInWithPassword(
+        email: 'one@example.test',
+        password: 'pw',
+      );
+      stale401Gate.complete();
+      await expectLater(staleFuture, throwsA(isA<AuthFailure>()));
+
+      // Stale 401 must NOT clear session 2 or fire onSessionExpired.
+      expect(client.authApi.currentSession?.userId, '2');
+      expect(expiredCount, 0);
+
+      // Active-session 401 MUST clear session and notify onSessionExpired.
+      await expectLater(
+        client.itemsApi.delete('1'),
+        throwsA(isA<AuthFailure>()),
+      );
+      expect(client.authApi.currentSession, isNull);
+      expect(expiredCount, 1);
     },
   );
 }

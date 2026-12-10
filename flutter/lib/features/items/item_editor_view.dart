@@ -66,6 +66,7 @@ class _EditorContentState extends State<_EditorContent> {
   }
 
   Future<void> _save() async {
+    if (widget.model.isBusy) return;
     if (!_formKey.currentState!.validate()) return;
     if (await widget.model.save(_title.text, _description.text) && mounted) {
       ScaffoldMessenger.of(context)

@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
@@ -72,9 +72,17 @@ export function isSafeLoopbackDb(dbUrl: string): boolean {
   }
 }
 
-async function ensureLocalPostgres(): Promise<{ url: string; managed: boolean }> {
+async function ensureLocalPostgres(): Promise<{
+  url: string
+  managedCluster: boolean
+  stopPgOnExit: boolean
+}> {
   if (process.env.KANKAL_DATABASE_URL) {
-    return { url: process.env.KANKAL_DATABASE_URL, managed: false }
+    return {
+      url: process.env.KANKAL_DATABASE_URL,
+      managedCluster: false,
+      stopPgOnExit: false,
+    }
   }
 
   mkdirSync(DEV_DIR, { recursive: true, mode: 0o700 })
@@ -106,7 +114,7 @@ async function ensureLocalPostgres(): Promise<{ url: string; managed: boolean }>
       ],
       { stdio: 'inherit' },
     )
-    spawnSync('rm', ['-f', pwTmp])
+    rmSync(pwTmp, { force: true })
     if (init.status !== 0) {
       throw new Error('Failed to initialize local .dev/postgres cluster')
     }
@@ -150,7 +158,7 @@ async function ensureLocalPostgres(): Promise<{ url: string; managed: boolean }>
     { env, encoding: 'utf8' },
   )
   if (!dbCheck.stdout.includes('1')) {
-    spawnSync(
+    const created = spawnSync(
       'psql',
       [
         '-h',
@@ -166,24 +174,29 @@ async function ensureLocalPostgres(): Promise<{ url: string; managed: boolean }>
       ],
       { env, stdio: 'inherit' },
     )
+    if (created.status !== 0) {
+      throw new Error('Failed to create kankal_workspace database in managed .dev/postgres')
+    }
   }
 
   return {
     url: `postgres://kankal:${password}@127.0.0.1:${LOCAL_PG_PORT}/kankal_workspace`,
-    managed: !running,
+    managedCluster: true,
+    stopPgOnExit: !running,
   }
 }
 
 async function main() {
-  const { url: dbUrl, managed: stopPgOnExit } = await ensureLocalPostgres()
+  const { url: dbUrl, managedCluster, stopPgOnExit } = await ensureLocalPostgres()
   if (!isSafeLoopbackDb(dbUrl)) {
-    throw new Error('make dev refuses to seed demo accounts on non-loopback databases')
+    throw new Error('make dev refuses to run against non-loopback databases')
   }
 
+  const rustAddr = process.env.KANKAL_ADDR ?? '127.0.0.1:50051'
   const rustEnv = {
     ...process.env,
     KANKAL_DATABASE_URL: dbUrl,
-    KANKAL_ADDR: process.env.KANKAL_ADDR ?? '127.0.0.1:50051',
+    KANKAL_ADDR: rustAddr,
     CARGO_INCREMENTAL: '0',
     CARGO_PROFILE_DEV_DEBUG: '0',
   }
@@ -194,32 +207,36 @@ async function main() {
     }
   }
 
-  // Idempotently seed local demo@example.com account via --password-stdin (never touches /dev/tty)
-  const seed = spawnSync(
-    'cargo',
-    [
-      'run',
-      '--locked',
-      '--bin',
-      'create-workspace-account',
-      '--',
-      '--if-absent',
-      '--password-stdin',
-      'demo@example.com',
-    ],
-    {
-      cwd: path.join(ROOT, 'rust'),
-      env: rustEnv,
-      input: 'correct-horse-battery\n',
-      stdio: ['pipe', 'inherit', 'inherit'],
-    },
-  )
-  if (seed.status !== 0) {
-    stopManagedPg()
-    throw new Error('Failed to seed workspace demo account')
+  // Only auto-seed demo@example.com when make dev owns the managed .dev/postgres cluster.
+  if (managedCluster) {
+    const seed = spawnSync(
+      'cargo',
+      [
+        'run',
+        '--locked',
+        '--bin',
+        'create-workspace-account',
+        '--',
+        '--if-absent',
+        '--password-stdin',
+        'demo@example.com',
+      ],
+      {
+        cwd: path.join(ROOT, 'rust'),
+        env: rustEnv,
+        input: 'correct-horse-battery\n',
+        stdio: ['pipe', 'inherit', 'inherit'],
+      },
+    )
+    if (seed.status !== 0) {
+      stopManagedPg()
+      throw new Error('Failed to seed workspace demo account')
+    }
+  } else {
+    console.log('External KANKAL_DATABASE_URL detected; skipping automatic demo account seeding.')
   }
 
-  console.log('Starting Rust workspace server on 127.0.0.1:50051...')
+  console.log(`Starting Rust workspace server on ${rustAddr}...`)
   let rustExitedEarly = false
   const rustProc = spawn('cargo', ['run', '--locked', '--bin', 'kankal-grpc'], {
     cwd: path.join(ROOT, 'rust'),
@@ -230,11 +247,12 @@ async function main() {
     rustExitedEarly = true
   })
 
+  const readyUrl = `http://${rustAddr}/ready`
   let rustReady = false
   for (let i = 0; i < 60; i += 1) {
     if (rustExitedEarly) break
     try {
-      const resp = await fetch('http://127.0.0.1:50051/ready')
+      const resp = await fetch(readyUrl)
       if (resp.ok) {
         rustReady = true
         break
@@ -245,7 +263,7 @@ async function main() {
   if (!rustReady) {
     rustProc.kill('SIGTERM')
     stopManagedPg()
-    throw new Error('Rust workspace server failed to become ready on 127.0.0.1:50051')
+    throw new Error(`Rust workspace server failed to become ready on ${rustAddr}`)
   }
 
   console.log('Starting Vite web dev server (demo login: demo@example.com / correct-horse-battery)...')
@@ -261,8 +279,22 @@ async function main() {
     shuttingDown = true
     webProc.kill('SIGTERM')
     rustProc.kill('SIGTERM')
-    stopManagedPg()
-    process.exit(exitCode)
+    const waitExit = (proc: ReturnType<typeof spawn>) =>
+      new Promise<void>((resolve) => {
+        if (proc.exitCode !== null || proc.killed) {
+          resolve()
+          return
+        }
+        const timer = setTimeout(resolve, 1500)
+        proc.once('exit', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
+    Promise.all([waitExit(webProc), waitExit(rustProc)]).finally(() => {
+      stopManagedPg()
+      process.exit(exitCode)
+    })
   }
 
   process.on('SIGINT', () => shutdown(0))

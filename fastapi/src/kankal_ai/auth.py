@@ -90,16 +90,22 @@ class JWKS:
     def ready(self) -> bool:
         return bool(self.keys) and time.monotonic() - self.refreshed_at < 300
 
-    async def refresh(self) -> None:
+    async def refresh(self, *, force: bool = False) -> None:
         async with self.lock:
+            if not force and self.ready:
+                return
             try:
                 response = await self.client.get(self.settings.oidc_jwks_url)
                 response.raise_for_status()
+                if len(response.content) > 65_536:
+                    raise ValueError("JWKS response too large")
                 payload = response.json()
                 if not isinstance(payload, dict) or not isinstance(
                     payload.get("keys"), list
                 ):
                     raise ValueError("Invalid key set")
+                if len(payload["keys"]) > 32:
+                    raise ValueError("Too many signing keys")
                 keys: dict[str, RSAPublicKey] = {}
                 for item in payload["keys"]:
                     if not isinstance(item, dict) or item.get("kty") != "RSA":
@@ -136,7 +142,7 @@ class JWKS:
                 and time.monotonic() - self.last_unknown_refresh >= 30
             ):
                 self.last_unknown_refresh = time.monotonic()
-                await self.refresh()
+                await self.refresh(force=True)
             key = self.keys.get(header["kid"])
             if key is None:
                 raise jwt.InvalidTokenError

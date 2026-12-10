@@ -67,14 +67,20 @@ export function createWorkspaceApis(client: WorkspaceClient = defaultClient()): 
         try {
           const collected: Item[] = []
           let afterId = ''
+          let hasMore = false
           for (let page = 0; page < 10; page += 1) {
             const response = await client.listItems({ limit: 100, afterId })
             collected.push(...response.items)
             const next = response.nextAfterId.trim()
             if (!next || response.items.length === 0 || next === afterId) {
+              hasMore = false
               break
             }
             afterId = next
+            hasMore = true
+          }
+          if (hasMore) {
+            throw new Error('ITEM_LIST_TRUNCATED')
           }
           return collected
         } catch (error) {

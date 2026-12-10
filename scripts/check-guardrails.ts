@@ -43,11 +43,34 @@ function toPosix(p: string): string {
   return p.split(path.sep).join('/')
 }
 
-function stripLineComments(line: string): string {
-  const idx = line.indexOf('//')
-  if (idx === -1) return line
-  if (idx > 0 && line[idx - 1] === ':') return line
-  return line.slice(0, idx)
+function stripLineComments(line: string, hashComment = false): string {
+  let quote: string | null = null
+  let escaped = false
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]
+    if (quote) {
+      if (escaped) {
+        escaped = false
+      } else if (ch === '\\') {
+        escaped = true
+      } else if (ch === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch
+      continue
+    }
+    if (hashComment && ch === '#') {
+      return line.slice(0, i)
+    }
+    if (!hashComment && ch === '/' && line[i + 1] === '/') {
+      if (i > 0 && line[i - 1] === ':') continue
+      return line.slice(0, i)
+    }
+  }
+  return line
 }
 
 function extractJsSpecifiers(source: string): string[] {
@@ -88,7 +111,12 @@ export function runGuardrailChecks(repoRoot: string): string[] {
   if (!existsSync(cfgPath)) {
     errors.push('kankal.json: missing root guardrail configuration file')
   } else {
-    config = JSON.parse(readFileSync(cfgPath, 'utf8')) as Config
+    const parsed = JSON.parse(readFileSync(cfgPath, 'utf8')) as Partial<Config>
+    if (typeof parsed.pitchMode !== 'boolean') {
+      errors.push('kankal.json: "pitchMode" must be a boolean')
+    } else {
+      config = parsed as Config
+    }
   }
 
   for (const doc of ['AGENTS.md', 'CLAUDE.md', 'STYLE.md']) {
@@ -110,7 +138,9 @@ export function runGuardrailChecks(repoRoot: string): string[] {
     }
   }
   checkClaudePointer('CLAUDE.md')
-  checkClaudePointer('flutter/CLAUDE.md')
+  for (const stack of STACKS) {
+    checkClaudePointer(`${stack}/CLAUDE.md`)
+  }
 
   for (const stack of STACKS) {
     const stackDir = path.join(repoRoot, stack)
@@ -152,7 +182,14 @@ export function runGuardrailChecks(repoRoot: string): string[] {
           }
         }
         if (isFeature) {
-          if (resolved.startsWith('web/src/api/gen/') || spec.startsWith('@connectrpc/')) {
+          if (
+            resolved.startsWith('web/src/api/gen/') ||
+            resolved === 'web/src/api/workspaceApis' ||
+            resolved === 'web/src/api/workspaceApis.ts' ||
+            resolved === 'web/src/api/mockApis' ||
+            resolved === 'web/src/api/mockApis.ts' ||
+            spec.startsWith('@connectrpc/')
+          ) {
             errors.push(`${fileRel}: feature screen cannot import transport/codegen '${spec}' directly`)
           }
         }
@@ -212,6 +249,16 @@ export function runGuardrailChecks(repoRoot: string): string[] {
         errors.push(`${fileRel}: UI package cannot import application/Stacked URI '${uri}'`)
       }
     }
+    source.split('\n').forEach((rawLine, idx) => {
+      const line = stripLineComments(rawLine)
+      if (
+        /\b(?:print|debugPrint)\s*\(/.test(line) ||
+        /['"]dart:developer['"]/.test(line) ||
+        /\b(?:stdout|stderr)\.(?:write|writeln)\b/.test(line)
+      ) {
+        errors.push(`${fileRel}:${idx + 1}: raw print/developer log banned in UI package`)
+      }
+    })
   }
 
   for (const file of walk(path.join(repoRoot, 'flutter', 'lib'))) {
@@ -235,6 +282,19 @@ export function runGuardrailChecks(repoRoot: string): string[] {
     }
 
     if (isFeature) {
+      for (const uri of extractDartUris(source)) {
+        const resolved =
+          uri.startsWith('./') || uri.startsWith('../')
+            ? path.posix.normalize(path.posix.join(path.posix.dirname(fileRel), uri))
+            : uri
+        if (
+          uri.startsWith('package:http/') ||
+          uri.startsWith('package:get_it/') ||
+          resolved.startsWith('flutter/lib/core/workspace/')
+        ) {
+          errors.push(`${fileRel}: feature screen cannot import transport/locator '${uri}' directly`)
+        }
+      }
       const optedOut = hasPitchOptOut(source)
       if (optedOut && !config.pitchMode) {
         errors.push(
@@ -308,10 +368,12 @@ export function runGuardrailChecks(repoRoot: string): string[] {
     const fileRel = rel(file)
     const source = readFileSync(file, 'utf8')
     source.split('\n').forEach((rawLine, idx) => {
-      const hashIdx = rawLine.indexOf('#')
-      const line = hashIdx === -1 ? rawLine : rawLine.slice(0, hashIdx)
+      const line = stripLineComments(rawLine, true)
       if (/(?:^|[^\w.])print\s*\(/.test(line)) {
         errors.push(`${fileRel}:${idx + 1}: print() banned in FastAPI service; use structured telemetry`)
+      }
+      if (/\bgoogle\.generativeai\b/.test(line)) {
+        errors.push(`${fileRel}:${idx + 1}: deprecated google.generativeai import is banned; use google.genai`)
       }
     })
   }

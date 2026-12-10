@@ -4,6 +4,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::str::FromStr as _;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
@@ -186,11 +187,19 @@ struct ReadinessProbe {
     pool: Option<sqlx::PgPool>,
     reporter: HealthReporter,
     cached: Arc<Mutex<Option<(Instant, bool)>>>,
+    draining: Arc<AtomicBool>,
 }
 
 impl ReadinessProbe {
     async fn check(&self) -> bool {
+        if self.draining.load(Ordering::Acquire) {
+            return false;
+        }
         let mut guard = self.cached.lock().await;
+        if self.draining.load(Ordering::Acquire) {
+            *guard = Some((Instant::now(), false));
+            return false;
+        }
         if let Some((checked_at, ready)) = *guard
             && checked_at.elapsed() < READINESS_TTL
         {
@@ -211,6 +220,10 @@ impl ReadinessProbe {
             ),
             None => true,
         };
+        if self.draining.load(Ordering::Acquire) {
+            *guard = Some((Instant::now(), false));
+            return false;
+        }
         let status = |ok| {
             if ok {
                 ServingStatus::Serving
@@ -287,11 +300,13 @@ fn json_response(
 
 fn connect_error_response(err: Status) -> HttpResponse<TonicBody> {
     let (http_status, connect_code) = match err.code() {
-        Code::InvalidArgument | Code::OutOfRange => (StatusCode::BAD_REQUEST, "invalid_argument"),
+        Code::InvalidArgument => (StatusCode::BAD_REQUEST, "invalid_argument"),
+        Code::OutOfRange => (StatusCode::BAD_REQUEST, "out_of_range"),
         Code::Unauthenticated => (StatusCode::UNAUTHORIZED, "unauthenticated"),
         Code::PermissionDenied => (StatusCode::FORBIDDEN, "permission_denied"),
         Code::NotFound => (StatusCode::NOT_FOUND, "not_found"),
-        Code::AlreadyExists | Code::Aborted => (StatusCode::CONFLICT, "already_exists"),
+        Code::AlreadyExists => (StatusCode::CONFLICT, "already_exists"),
+        Code::Aborted => (StatusCode::CONFLICT, "aborted"),
         Code::ResourceExhausted => (StatusCode::TOO_MANY_REQUESTS, "resource_exhausted"),
         Code::FailedPrecondition => (StatusCode::BAD_REQUEST, "failed_precondition"),
         Code::Unimplemented => (StatusCode::NOT_FOUND, "unimplemented"),
@@ -307,13 +322,23 @@ fn connect_error_response(err: Status) -> HttpResponse<TonicBody> {
     json_response(http_status, payload, None)
 }
 
-fn is_connect_json(headers: &HeaderMap) -> bool {
+fn is_connect_unary_json(headers: &HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|ct| {
-            let ct = ct.trim().to_ascii_lowercase();
-            ct.starts_with("application/json") || ct.starts_with("application/connect+json")
+            let media_type = ct.split(';').next().unwrap_or("").trim();
+            media_type.eq_ignore_ascii_case("application/json")
+        })
+}
+
+fn is_connect_streaming_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| {
+            let media_type = ct.split(';').next().unwrap_or("").trim();
+            media_type.eq_ignore_ascii_case("application/connect+json")
         })
 }
 
@@ -334,14 +359,19 @@ fn build_tonic_request<T>(
             .map_err(|_| Status::unauthenticated("invalid authorization header"))?;
         req.metadata_mut().insert("authorization", meta_val);
     }
-    for name in [
-        "cookie",
-        "origin",
-        "sec-fetch-site",
-        "x-forwarded-for",
-        "traceparent",
-        "tracestate",
-    ] {
+    for name in ["origin", "sec-fetch-site"] {
+        if let Some(val) = headers.get(name) {
+            let val_str = val
+                .to_str()
+                .map_err(|_| Status::invalid_argument("malformed security header"))?;
+            let meta_key = MetadataKey::from_bytes(name.as_bytes())
+                .map_err(|_| Status::invalid_argument("malformed security header"))?;
+            let meta_val = MetadataValue::try_from(val_str)
+                .map_err(|_| Status::invalid_argument("malformed security header"))?;
+            req.metadata_mut().insert(meta_key, meta_val);
+        }
+    }
+    for name in ["cookie", "x-forwarded-for", "traceparent", "tracestate"] {
         if let Some(val) = headers.get(name)
             && let Ok(val_str) = val.to_str()
             && let (Ok(meta_key), Ok(meta_val)) = (
@@ -552,14 +582,26 @@ where
         }
 
         if req.method() == Method::POST
-            && is_connect_json(req.headers())
-            && let Some((_, method_name)) = path.rsplit_once(".WorkspaceService/")
+            && let Some(method_name) = path.strip_prefix("/kankal.workspace.v1.WorkspaceService/")
+            && !method_name.contains('/')
             && let Some(workspace) = self.workspace.clone()
         {
-            let method = method_name.to_owned();
-            return Box::pin(
-                async move { Ok(dispatch_connect_json(workspace, &method, req).await) },
-            );
+            if is_connect_streaming_json(req.headers()) {
+                return Box::pin(async {
+                    Ok(json_response(
+                        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                        "{\"code\":\"unimplemented\",\"message\":\"framed connect streaming is not supported; use unary application/json\"}"
+                            .to_owned(),
+                        None,
+                    ))
+                });
+            }
+            if is_connect_unary_json(req.headers()) {
+                let method = method_name.to_owned();
+                return Box::pin(async move {
+                    Ok(dispatch_connect_json(workspace, &method, req).await)
+                });
+            }
         }
 
         if path.starts_with("/grpc.health.v1.Health/") {
@@ -678,15 +720,18 @@ async fn run() -> Result<(), &'static str> {
         .set_service_status("", ServingStatus::Serving)
         .await;
 
+    let draining = Arc::new(AtomicBool::new(false));
     let readiness = ReadinessProbe {
         auth: auth.clone(),
         pool: workspace_pool.clone(),
         reporter: reporter.clone(),
         cached: Arc::new(Mutex::new(None)),
+        draining: draining.clone(),
     };
 
     let refresh_auth = auth.clone();
     let refresh_reporter = reporter.clone();
+    let refresh_draining = draining.clone();
     let prune_workspace = workspace_handler.clone();
     let prune_pool = workspace_pool.clone();
     let refresh_task = tokio::spawn(async move {
@@ -697,6 +742,9 @@ async fn run() -> Result<(), &'static str> {
         let mut ticks: u64 = 0;
         loop {
             interval.tick().await;
+            if refresh_draining.load(Ordering::Acquire) {
+                break;
+            }
             ticks = ticks.wrapping_add(1);
             if ticks.is_multiple_of(60)
                 && let (Some(ws), Some(pool)) = (&prune_workspace, &prune_pool)
@@ -711,6 +759,9 @@ async fn run() -> Result<(), &'static str> {
             let ok = refresh_auth.refresh().await.is_ok();
             if !ok {
                 tracing::warn!(outcome = "identity_key_refresh_failed");
+            }
+            if refresh_draining.load(Ordering::Acquire) {
+                break;
             }
             refresh_reporter
                 .set_service_status(
@@ -755,9 +806,11 @@ async fn run() -> Result<(), &'static str> {
             .map_err(|_| "invalid TLS configuration")?;
     }
     tracing::info!(outcome = "starting");
+    let shutdown_draining = draining.clone();
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
     let mut shutdown_task = tokio::spawn(async move {
         shutdown_signal().await;
+        shutdown_draining.store(true, Ordering::Release);
         reporter
             .set_service_status("", ServingStatus::NotServing)
             .await;

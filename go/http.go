@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -52,7 +53,8 @@ func decodeBody(c *gin.Context, target any) bool {
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
-		if _, ok := err.(*http.MaxBytesError); ok {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
 			writeError(c, 413, "payload_too_large", "request body exceeds 1 MiB")
 		} else {
 			writeError(c, 400, "invalid_json", "request body must be a valid JSON object")
@@ -61,13 +63,20 @@ func decodeBody(c *gin.Context, target any) bool {
 	}
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
-		writeError(c, 400, "invalid_json", "request body must contain one JSON object")
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(c, 413, "payload_too_large", "request body exceeds 1 MiB")
+		} else {
+			writeError(c, 400, "invalid_json", "request body must contain one JSON object")
+		}
 		return false
 	}
 	return true
 }
 func validInput(input itemInput) bool {
-	return strings.TrimSpace(input.Title) != "" && len([]rune(input.Title)) <= 200 && len([]rune(input.Description)) <= 2000
+	title := string(input.Title)
+	desc := string(input.Description)
+	return strings.TrimSpace(title) != "" && len([]rune(title)) <= 200 && len([]rune(desc)) <= 2000
 }
 func writeError(c *gin.Context, status int, code, message string) {
 	c.AbortWithStatusJSON(status, gin.H{"error": gin.H{"code": code, "message": message}})
