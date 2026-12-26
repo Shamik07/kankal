@@ -1,14 +1,7 @@
+# Cost policy: solo-developer repo — run local MacBook checks via 'make verify-release'; manual dispatch only.
 name: FastAPI AI/ML
 
 on:
-  push:
-    paths:
-      - 'fastapi/**'
-      - '.github/workflows/fastapi.yml'
-  pull_request:
-    paths:
-      - 'fastapi/**'
-      - '.github/workflows/fastapi.yml'
   workflow_dispatch:
 
 permissions:

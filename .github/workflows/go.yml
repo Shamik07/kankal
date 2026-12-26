@@ -1,14 +1,7 @@
+# Cost policy: solo-developer repo — run local MacBook checks via 'make verify-release'; manual dispatch only.
 name: Go API
 
 on:
-  push:
-    paths:
-      - 'go/**'
-      - '.github/workflows/go.yml'
-  pull_request:
-    paths:
-      - 'go/**'
-      - '.github/workflows/go.yml'
   workflow_dispatch:
 
 permissions:

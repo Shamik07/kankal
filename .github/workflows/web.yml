@@ -1,20 +1,7 @@
+# Cost policy: solo-developer repo — run local MacBook checks via 'make verify-release'; manual dispatch only.
 name: Web
 
 on:
-  push:
-    paths:
-      - 'web/**'
-      - 'rust/**'
-      - 'Caddyfile'
-      - 'scripts/proto-gen.ts'
-      - '.github/workflows/web.yml'
-  pull_request:
-    paths:
-      - 'web/**'
-      - 'rust/**'
-      - 'Caddyfile'
-      - 'scripts/proto-gen.ts'
-      - '.github/workflows/web.yml'
   workflow_dispatch:
 
 permissions:

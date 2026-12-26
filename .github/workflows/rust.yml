@@ -1,14 +1,7 @@
+# Cost policy: solo-developer repo — run local MacBook checks via 'make verify-release'; manual dispatch only.
 name: Rust gRPC
 
 on:
-  push:
-    paths:
-      - 'rust/**'
-      - '.github/workflows/rust.yml'
-  pull_request:
-    paths:
-      - 'rust/**'
-      - '.github/workflows/rust.yml'
   workflow_dispatch:
 
 permissions:

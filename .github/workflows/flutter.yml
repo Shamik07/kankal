@@ -1,14 +1,7 @@
+# Cost policy: solo-developer repo — run local MacBook checks via 'make verify-release'; manual dispatch only.
 name: Flutter
 
 on:
-  push:
-    paths:
-      - 'flutter/**'
-      - '.github/workflows/flutter.yml'
-  pull_request:
-    paths:
-      - 'flutter/**'
-      - '.github/workflows/flutter.yml'
   workflow_dispatch:
 
 permissions:

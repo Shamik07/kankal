@@ -3,7 +3,7 @@ export CARGO_INCREMENTAL ?= 0
 export CARGO_PROFILE_DEV_DEBUG ?= 0
 export CARGO_PROFILE_TEST_DEBUG ?= 0
 
-.PHONY: help check check-integration check-guardrails check-contracts check-web check-flutter check-rust check-go check-fastapi proto dev new install-hooks
+.PHONY: help check check-integration check-guardrails check-contracts check-web check-flutter check-rust check-go check-fastapi verify-release proto dev new install-hooks
 
 help:
 	@printf "Kankal 2.0 Commands:\n"
@@ -16,6 +16,7 @@ help:
 	@printf "  make check-rust         Format, clippy, and unit/journey tests for rust/\n"
 	@printf "  make check-go           Format, vet, and race tests for go/\n"
 	@printf "  make check-fastapi      Ruff, strict mypy, and zero-skip pytest for fastapi/\n"
+	@printf "  make verify-release     Run diff-aware parallel MacBook checks + gitleaks receipt\n"
 	@printf "  make proto              Regenerate web Connect/Protobuf bindings from rust/proto/\n"
 	@printf "  make dev                Boot local PostgreSQL, seed demo user, and run Rust + Web\n"
 	@printf "  make new                Scaffold a renamed project (pass ARGS='--name Acme ...')\n"
@@ -69,6 +70,9 @@ check-fastapi:
 	fi
 
 check: check-guardrails check-contracts check-web check-rust check-go check-fastapi check-flutter
+
+verify-release:
+	python3 scripts/verify-release.py $(ARGS)
 
 dev:
 	bun scripts/dev.ts
